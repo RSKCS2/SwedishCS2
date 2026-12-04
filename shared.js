@@ -216,7 +216,7 @@ async function ensureSwedishData() {
   if (_sweLoaded) return;
 
   const cached = cacheGet('swe_players_v2', 6 * 60 * 60 * 1000);
-  if (cached) { _sweTeamData = cached.teams || {}; _swePlayers = cached.players || []; _sweLoaded = true; return; }
+  if (cached?.players?.length) { _sweTeamData = cached.teams || {}; _swePlayers = cached.players || []; _sweLoaded = true; return; }
 
   try {
     _sweTeamData = {};
@@ -237,7 +237,7 @@ async function ensureSwedishData() {
       page++;
     }
     Object.values(_sweTeamData).forEach(d => { d.isFull = d.count >= 5; d.isMajority = d.count >= 3; });
-    cacheSet('swe_players_v2', { teams: _sweTeamData, players: _swePlayers });
+    if (_swePlayers.length) cacheSet('swe_players_v2', { teams: _sweTeamData, players: _swePlayers });
   } catch(e) {
     console.warn('[SWE] Failed to load Swedish player data:', e);
   }
@@ -505,7 +505,6 @@ async function ensureMatchHistory() {
         relevant.forEach(m => { if (!seen.has(m.id)) { matches.push(compactMatchForCache(m)); seen.add(m.id); } });
         cacheSet(HISTORY_KEY, matches);
       }
-      if (pastPage.length < 100) break;
       page++;
     }
     // Only mark the fetch as "fresh" if the walk actually completed — a
@@ -643,7 +642,6 @@ async function ensurePlayerGameStats() {
         const batch = await pandaFetch(`/csgo/player-stats?per_page=100&page=${page}`, { bypassGuard: true });
         if (!batch.length) break;
         fetched.push(...batch);
-        if (batch.length < 100) break;
         page++;
       }
       if (fetched.length) {
