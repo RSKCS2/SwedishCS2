@@ -187,9 +187,8 @@ function markPandaScoreUnavailable() {
 
 // ── PANDASCORE REST ───────────────────────────────────────────────────────
 // bypassGuard: set true for Worker routes that are KV-backed and never call
-// PandaScore live in the request path (/csgo/matches/past, /csgo/player-stats).
-// Those routes always return 200, so calling them while _pandaScoreUnavailable
-// is true is safe and should not be blocked by an unrelated outage.
+// PandaScore in the visitor request path (players, teams, running/upcoming,
+// history, player stats, news and the bundled live snapshot).
 async function pandaFetch(path, { bypassGuard = false } = {}) {
   if (isPandaScoreUnavailable() && !bypassGuard) {
     throw new Error('PandaScore backend is in a short outage cooldown');
@@ -254,9 +253,9 @@ let _sweLoaded   = false;
 async function ensureSwedishData() {
   if (_sweLoaded) return;
 
-  const CACHE_KEY = 'swe_players_v2';
+  const CACHE_KEY = 'swe_players_v3';
   const cached = cacheGet(CACHE_KEY, 6 * 60 * 60 * 1000);
-  const stale = cacheGet(CACHE_KEY);
+  const stale = cacheGet(CACHE_KEY) || cacheGet('swe_players_v2');
   if (cached?.players?.length) {
     _sweTeamData = cached.teams || {};
     _swePlayers = cached.players || [];
@@ -268,38 +267,33 @@ async function ensureSwedishData() {
   const freshTeams = {};
   const freshPlayers = [];
   try {
-    let page = 1;
-    const MAX_PLAYER_PAGES = 20; // 2,000 players is far above the Swedish CS2 roster count.
-    while (page <= MAX_PLAYER_PAGES) {
-      const players = await pandaFetch(`/csgo/players?filter[nationality]=SE&per_page=100&page=${page}`);
-      if (!Array.isArray(players)) throw new Error('Player endpoint returned a non-array response');
-      if (!players.length) {
-        refreshedCompletely = true;
-        break;
-      }
-      players.forEach(p => {
-        freshPlayers.push(p);
-        const tid = p.current_team?.id;
-        if (!tid) return;
-        if (!freshTeams[tid]) freshTeams[tid] = { count: 0, isFull: false, isMajority: false, name: p.current_team?.name, players: [] };
-        freshTeams[tid].count++;
-        freshTeams[tid].players.push(p.name);
-      });
-      if (players.length < 100) {
-        refreshedCompletely = true;
-        break;
-      }
-      page++;
+    const snapshot = await pandaFetch('/csgo/players?all=1', { bypassGuard: true });
+    if (!snapshot || !Array.isArray(snapshot.players)) {
+      throw new Error('Bundled player endpoint returned an invalid response');
     }
-    if (!refreshedCompletely) throw new Error(`Player refresh exceeded ${MAX_PLAYER_PAGES} pages; keeping the last complete snapshot`);
+    freshPlayers.push(...snapshot.players);
+    freshPlayers.forEach(p => {
+      const tid = p.current_team?.id;
+      if (!tid) return;
+      if (!freshTeams[tid]) freshTeams[tid] = { count: 0, isFull: false, isMajority: false, name: p.current_team?.name, players: [] };
+      freshTeams[tid].count++;
+      freshTeams[tid].players.push(p.name);
+    });
     Object.values(freshTeams).forEach(d => { d.isFull = d.count >= 5; d.isMajority = d.count >= 3; });
-    if (freshPlayers.length) {
+    refreshedCompletely = snapshot.complete === true;
+
+    if (freshPlayers.length && refreshedCompletely) {
       _sweTeamData = freshTeams;
       _swePlayers = freshPlayers;
       cacheSet(CACHE_KEY, { teams: _sweTeamData, players: _swePlayers });
+    } else if (freshPlayers.length && !stale?.players?.length) {
+      // Allow the current page to render during the initial scheduled bootstrap,
+      // but don't mark incomplete data as a six-hour browser cache.
+      _sweTeamData = freshTeams;
+      _swePlayers = freshPlayers;
     }
   } catch(e) {
-    console.warn('[SWE] Failed to refresh Swedish player data:', e);
+    console.warn('[SWE] Failed to load the bundled Swedish player snapshot:', e);
   }
 
   if ((!refreshedCompletely || !_swePlayers.length) && stale?.players?.length) {
@@ -327,14 +321,14 @@ function getSwedishTeamIds() {
 }
 
 // ── TEAM NATIONALITY with failure cache ────────────────────────────────────
-const _teamCountryCacheKey = 'swe_team_country_v1';
+const _teamCountryCacheKey = 'swe_team_country_v2';
 let _teamCountryCache = null;
 const TEAM_COUNTRY_FAILURE_TTL_MS = 5 * 60 * 1000;
 let _teamCountryFailures = new Map();
 
 function _getTeamCountryCache() {
   if (_teamCountryCache) return _teamCountryCache;
-  _teamCountryCache = cacheGet(_teamCountryCacheKey, 24 * 60 * 60 * 1000) || {};
+  _teamCountryCache = cacheGet(_teamCountryCacheKey, 24 * 60 * 60 * 1000) || cacheGet('swe_team_country_v1', 24 * 60 * 60 * 1000) || {};
   return _teamCountryCache;
 }
 function _saveTeamCountryCache() {
@@ -413,45 +407,37 @@ function teamValveRegion(teamId) {
 }
 
 async function ensureTeamCountries(teamIds) {
-  if (isPandaScoreUnavailable()) {
-    console.warn('[SWE] Skipping team country fetches during the short PandaScore cooldown');
-    return _getTeamCountryCache();
-  }
+  // This route only reads pre-fetched KV rosters; it is safe during a
+  // PandaScore upstream outage and must not be gated by the upstream circuit.
   const cache = _getTeamCountryCache();
   const now = Date.now();
   const missing = [...new Set(teamIds)]
     .filter(id => id && !(id in cache) && (!_teamCountryFailures.has(id) || now >= _teamCountryFailures.get(id)));
-
   if (!missing.length) return cache;
 
-  // The Worker's GRID fallback has no PandaScore-compatible team ID and has
-  // to search by name. It can reconstruct a name from its own KV_LIVE_DATA,
-  // but that cache can itself be empty for this team during a PandaScore
-  // outage. We already have the name right here, so send it along.
-  const nameById = {};
-  _swePlayers.forEach(p => { if (p.current_team?.id) nameById[p.current_team.id] = p.current_team.name; });
-
-  let dirty = false;
-  const BATCH_SIZE = 5;
-  for (let i = 0; i < missing.length; i += BATCH_SIZE) {
-    const batch = missing.slice(i, i + BATCH_SIZE);
-    await Promise.all(batch.map(async id => {
-      try {
-        const nameHint = nameById[id] ? `?name=${encodeURIComponent(nameById[id])}` : '';
-        const team = await pandaFetch(`/csgo/teams/${id}${nameHint}`);
-        cache[id] = classifyTeamCountry(team?.players);
-        _teamCountryFailures.delete(id);
-        dirty = true;
-      } catch(e) {
-        _teamCountryFailures.set(id, Date.now() + TEAM_COUNTRY_FAILURE_TTL_MS);
-        // Only log if not an auth failure (already logged globally)
-        if (!isPandaScoreUnavailable()) {
-          console.warn('[SWE] Could not fetch roster for team', id, e);
+  // Fetch missing rosters in one KV-backed Worker call instead of one
+  // invocation per team. Visitor requests never call PandaScore/GRID.
+  const MAX_BATCH = 100;
+  for (let i = 0; i < missing.length; i += MAX_BATCH) {
+    const batch = missing.slice(i, i + MAX_BATCH);
+    try {
+      const rosters = await pandaFetch(`/csgo/teams?ids=${batch.join(',')}`, { bypassGuard: true });
+      if (!rosters || typeof rosters !== 'object') throw new Error('Bundled team endpoint returned an invalid response');
+      batch.forEach(id => {
+        const team = rosters[id];
+        if (team?.players && Array.isArray(team.players)) {
+          cache[id] = classifyTeamCountry(team.players);
+          _teamCountryFailures.delete(id);
+        } else {
+          _teamCountryFailures.set(id, Date.now() + TEAM_COUNTRY_FAILURE_TTL_MS);
         }
-      }
-    }));
+      });
+    } catch(e) {
+      batch.forEach(id => _teamCountryFailures.set(id, Date.now() + TEAM_COUNTRY_FAILURE_TTL_MS));
+      if (!isPandaScoreUnavailable()) console.warn('[SWE] Could not fetch bundled team rosters:', e);
+    }
   }
-  if (dirty) _saveTeamCountryCache();
+  _saveTeamCountryCache();
   return cache;
 }
 
@@ -506,78 +492,37 @@ function compactMatchForCache(m) {
 
 // ── TEAM MATCH HISTORY ──────────────────────────────────────────────────────
 async function ensureMatchHistory() {
-  // Not gated on _pandaScoreUnavailable: the Worker's /csgo/matches/past
-  // route only reads KV_HISTORY_DATA, which the scheduled job populates
-  // from PandaScore or GRID. It does not call PandaScore live per request.
-  const CACHE_VERSION     = 'v4';
-  const HISTORY_KEY       = 'swe_history_' + CACHE_VERSION;
+  const CACHE_VERSION = 'v5';
+  const HISTORY_KEY = 'swe_history_' + CACHE_VERSION;
   const HISTORY_FETCH_KEY = 'swe_history_fetched_' + CACHE_VERSION;
-  const HISTORY_STALE_MS  = 2 * 60 * 60 * 1000;
+  const HISTORY_STALE_MS = 2 * 60 * 60 * 1000;
 
   await ensureSwedishData();
-  // Keep the previous complete cache until the new version has been rebuilt.
   const currentCache = cacheGet(HISTORY_KEY);
-  const legacyCache = cacheGet('swe_history_v3');
+  const legacyCache = cacheGet('swe_history_v4') || cacheGet('swe_history_v3');
   const savedMatches = Array.isArray(currentCache) && currentCache.length
     ? currentCache
     : (Array.isArray(legacyCache) && legacyCache.length ? legacyCache : (currentCache || []));
   let matches = savedMatches.filter(m => m.begin_at && m.opponents?.length === 2);
 
   const lastFetch = parseInt(localStorage.getItem(HISTORY_FETCH_KEY) || '0', 10);
-  const isStale   = Date.now() - lastFetch > HISTORY_STALE_MS;
+  const isStale = Date.now() - lastFetch > HISTORY_STALE_MS;
   if (isStale || !matches.length) {
-    // The Worker contract is one calendar week per page, not 100 matches
-    // per page. A quiet week can legitimately contain fewer than 100 rows,
-    // so only an empty page ends the walk. Never mark a capped/failed walk
-    // fresh; the next visit must be allowed to continue the backfill.
-    //
-    // Persist each successful weekly page immediately so a later network
-    // timeout does not discard already fetched history. The v3 local cache
-    // remains the visible fallback until this version has progressed.
-    // Retry a failing page a few times with a short backoff before treating
-    // it as a real failure.
-    const PAGE_RETRIES = 3;
-    const MAX_HISTORY_PAGES = 500; // matches the Worker route's hard page bound.
-    let page = 1;
-    let pageFailed = false;
-    while (!pageFailed && page <= MAX_HISTORY_PAGES) {
-      let pastPage;
-      let attempt = 0;
-      for (;;) {
-        try {
-          pastPage = await pandaFetch(`/csgo/matches/past?page=${page}&include=opponents,results,games,winner`, { bypassGuard: true });
-          break;
-        } catch(e) {
-          attempt++;
-          if (attempt >= PAGE_RETRIES) {
-            console.warn(`[SWE] Failed to load match history page ${page} after ${attempt} attempts:`, e);
-            pageFailed = true;
-            break;
-          }
-          console.warn(`[SWE] Retrying match history page ${page} (attempt ${attempt + 1}/${PAGE_RETRIES}):`, e);
-          await new Promise(r => setTimeout(r, 400 * attempt));
-        }
-      }
-      if (pageFailed) break;
-      if (!pastPage.length) break;
-      const relevant = pastPage.filter(m => m.opponents?.length === 2 && (sweInfo(m.opponents[0]?.opponent) || sweInfo(m.opponents[1]?.opponent)));
+    try {
+      const snapshot = await pandaFetch('/csgo/matches/past?all=1', { bypassGuard: true });
+      if (!Array.isArray(snapshot)) throw new Error('Bundled history endpoint returned a non-array response');
+      const relevant = snapshot.filter(m => m.opponents?.length === 2 &&
+        (sweInfo(m.opponents[0]?.opponent) || sweInfo(m.opponents[1]?.opponent)));
       if (relevant.length) {
         const byId = new Map(matches.map(m => [String(m.id), m]));
         relevant.forEach(m => byId.set(String(m.id), compactMatchForCache(m)));
         matches = [...byId.values()].sort((a, b) => new Date(b.begin_at) - new Date(a.begin_at));
         cacheSet(HISTORY_KEY, matches);
       }
-      page++;
+      localStorage.setItem(HISTORY_FETCH_KEY, Date.now().toString());
+    } catch(e) {
+      console.warn('[SWE] Failed to load bundled match history; retaining the last-known-good cache:', e);
     }
-    if (!pageFailed && page > MAX_HISTORY_PAGES) {
-      pageFailed = true;
-      console.warn(`[SWE] History exceeded the ${MAX_HISTORY_PAGES}-week page safety limit; leaving refresh stale for retry`);
-    }
-    // Only mark the fetch as "fresh" if the walk actually completed — a
-    // page that failed partway through should make the very next visit
-    // retry right away instead of waiting out the full 2-hour staleness
-    // window with a possibly-incomplete result.
-    if (!pageFailed) localStorage.setItem(HISTORY_FETCH_KEY, Date.now().toString());
   }
   return matches;
 }
@@ -708,54 +653,30 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  // The Worker serves one calendar week per page. An empty page ends the
-  // walk; a short week is normal and must not be mistaken for the end.
-  const CACHE_VERSION = 'v2';
+  const CACHE_VERSION = 'v3';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
-  const MAX_STATS_PAGES = 32; // covers the Worker's 90-day collection window with headroom.
 
   let rows = cacheGet(STATS_KEY) || [];
-  // Keep the previous complete cache available until every weekly page in the
-  // new version has arrived. A half-refreshed stat list is worse than stale data.
-  const staleRows = rows.length ? rows : (cacheGet('swe_player_stats_v1') || []);
+  const staleRows = rows.length ? rows : (cacheGet('swe_player_stats_v2') || cacheGet('swe_player_stats_v1') || []);
   if (!rows.length && staleRows.length) rows = staleRows;
 
   const lastFetch = parseInt(localStorage.getItem(STATS_FETCH_KEY) || '0', 10);
   const isStale = Date.now() - lastFetch > STATS_STALE_MS;
-
   if (isStale || !rows.length) {
-    let complete = false;
-    const fetched = [];
     try {
-      let page = 1;
-      while (page <= MAX_STATS_PAGES) {
-        const batch = await pandaFetch(`/csgo/player-stats?page=${page}`, { bypassGuard: true });
-        if (!Array.isArray(batch)) throw new Error('Player-stat endpoint returned a non-array response');
-        if (!batch.length) {
-          complete = true;
-          break;
-        }
-        fetched.push(...batch);
-        page++;
-      }
-      if (!complete && page > MAX_STATS_PAGES) {
-        throw new Error(`Player stats exceeded ${MAX_STATS_PAGES} weekly pages; leaving refresh stale for retry`);
-      }
-      // Replace the previous snapshot only after the Worker confirms the walk
-      // ended with an empty page. The Worker uses one calendar week per page.
+      const fetched = await pandaFetch('/csgo/player-stats?all=1', { bypassGuard: true });
+      if (!Array.isArray(fetched)) throw new Error('Bundled player-stat endpoint returned a non-array response');
       if (fetched.length) {
         rows = mergePlayerStatRows([], fetched);
         cacheSet(STATS_KEY, rows);
       } else {
-        // A newly bootstrapped Worker may not have processed any games yet.
-        // Do not replace an older useful stat snapshot with an empty response.
         rows = staleRows;
       }
       localStorage.setItem(STATS_FETCH_KEY, Date.now().toString());
     } catch(e) {
-      console.warn('[SWE] Failed to complete player-stat refresh; retaining last-known-good data:', e);
+      console.warn('[SWE] Failed to load bundled player stats; retaining last-known-good data:', e);
       rows = staleRows;
     }
   }
