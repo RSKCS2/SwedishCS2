@@ -2928,8 +2928,20 @@ async function handleFetch(request, env) {
       return new Response('Unauthorized', { status: 401, headers: corsHeaders(origin) });
 
     let body;
-    try { body = await request.json(); } catch(_) { body = {}; }
-    const turnstileToken = body.token || '';
+    try {
+      const raw = await request.text();
+      if (raw.length > 4_096) {
+        return new Response(JSON.stringify({ error: 'Request body too large' }), {
+          status: 413, headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
+        });
+      }
+      body = raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
+        status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
+      });
+    }
+    const turnstileToken = typeof body?.token === 'string' ? body.token.trim() : '';
     if (!turnstileToken) {
       return new Response(JSON.stringify({ error: 'Missing token' }), {
         status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
@@ -3050,10 +3062,15 @@ async function handleFetch(request, env) {
 
   // GET /csgo/*  (every answer is stored text from KV, nothing is parsed)
   if (request.method === 'GET' && path.startsWith('/csgo/')) {
-    const requestedPage = Number.parseInt(url.searchParams.get('page') || '1', 10);
-    const pageParam = Number.isSafeInteger(requestedPage) && requestedPage > 0
-      ? Math.min(requestedPage, 500)
-      : 1;
+    const rawPage = url.searchParams.get('page') || '1';
+    if (!/^[1-9]\d*$/.test(rawPage)) {
+      return jsonResponse(JSON.stringify({ error: 'Invalid page number' }), origin, 'no-store', 400);
+    }
+    const requestedPage = Number(rawPage);
+    if (!Number.isSafeInteger(requestedPage)) {
+      return jsonResponse(JSON.stringify({ error: 'Invalid page number' }), origin, 'no-store', 400);
+    }
+    const pageParam = Math.min(requestedPage, 500);
 
     const serveRaw = async (key, cache = 'no-store', fallback = '[]') => {
       let body = null;
