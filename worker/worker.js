@@ -2146,38 +2146,43 @@ async function refreshPlayersPage(env) {
     if (p.current_team?.id) building[String(p.current_team.id)] = p.current_team.name || '';
   }
 
-  if (last) {
-    // Blank any pages left over from a longer previous list.
-    for (let i = page + 1; i <= (st.pages || 0); i++) {
-      if (await putIfChanged(env, PLAYERS_P + i, '[]') === null) {
-        throw new Error(`Could not clear obsolete Swedish player page ${i}`);
-      }
-    }
-    const teamPlayers = Object.entries(building).map(([id, name]) => ({ current_team: { id, name } }));
+  const teamPlayers = Object.entries(building).map(([id, name]) => ({ current_team: { id, name } }));
+  const publishTeamMetadata = async () => {
     const numeric = teamPlayers.filter(p => /^\d+$/.test(String(p.current_team.id)));
-    // Team metadata (id list and name list) is write-on-change, as before.
-    // A GRID built pass has no PandaScore ids, so it must not overwrite the
-    // stored id list; it only refreshes the names.
     if (numeric.length) {
       const metadataWrites = await saveSwedishTeamMetadata(numeric, env);
       if (metadataWrites.some(result => result === null)) throw new Error('Could not persist Swedish team metadata');
+      const map = {};
+      for (const p of numeric) map[p.current_team.id] = p.current_team.name;
+      if (Object.keys(map).length && await putIfChanged(env, KV_TEAM_MAP, map) === null) {
+        throw new Error('Could not persist Swedish team map');
+      }
     } else {
       const names = [...new Set(teamPlayers.map(p => p.current_team.name).filter(Boolean))];
       if (names.length && await putIfChanged(env, KV_SWEDISH_TEAM_NAMES, names) === null) {
         throw new Error('Could not persist Swedish team names');
       }
     }
-    const map = {};
-    for (const p of numeric) map[p.current_team.id] = p.current_team.name;
-    if (Object.keys(map).length && await putIfChanged(env, KV_TEAM_MAP, map) === null) {
-      throw new Error('Could not persist Swedish team map');
+  };
+
+  if (last) {
+    // Blank pages left over from a longer previous list.
+    for (let i = page + 1; i <= (st.pages || 0); i++) {
+      if (await putIfChanged(env, PLAYERS_P + i, '[]') === null) {
+        throw new Error(`Could not clear obsolete Swedish player page ${i}`);
+      }
     }
+    await publishTeamMetadata();
     if (!(await safePut(env, KV_PLAYERS_STATE, JSON.stringify({
       page: 1, building: {}, complete: true, pages: page, src: 'pandascore', gridAfter: null,
     })))) {
       throw new Error('Could not publish completed Swedish player refresh');
     }
   } else {
+    // Publish the IDs/names discovered so far only during initial bootstrap.
+    // Once a complete roster exists, keep that last-known-good metadata until
+    // the replacement pass finishes, rather than temporarily shrinking it.
+    if (!st.complete) await publishTeamMetadata();
     if (!(await safePut(env, KV_PLAYERS_STATE, JSON.stringify({
       page: page + 1, building, complete: !!st.complete, pages: st.pages || 0, src, gridAfter,
     })))) {
@@ -2642,6 +2647,10 @@ async function refreshLiveData(env, metadataTick) {
   const swedishTeamIds = await getTeamIds(env);
   const swedishTeamNames = await getCachedSwedishTeamNames(env);
   const playersState = await readJson(env, KV_PLAYERS_STATE, null);
+  if (!swedishTeamIds.length && !swedishTeamNames.length) {
+    console.log('[CRON] Live refresh deferred until the first Swedish player page publishes team metadata');
+    return;
+  }
   const playersSource = playersState?.complete ? 'cached' : 'building';
 
   // 2) Running/upcoming matches:
@@ -2868,15 +2877,12 @@ async function handleScheduled(env, scheduledTime) {
     job = (cycle % 6 === 0 || !hasNews) ? 'news' : 'players';
   }
 
-  // Bootstrap: until one full pass over the player list has finished, player
-  // pages get priority, because the other jobs need the team lists. A failing
-  // player fetch must not block everything else: news still runs, and if team
-  // names are already stored the other jobs keep every second tick.
+  // Bootstrap players in non-live slots, but never let bootstrap replace a
+  // scheduled live tick. Team metadata is published incrementally on each
+  // bootstrap page, so live refreshes can filter Swedish matches immediately.
   const pst = await readJson(env, KV_PLAYERS_STATE, null);
   if (!pst || !pst.complete) {
-    const hasNames = (await getCachedSwedishTeamNames(env)).length > 0;
-    // idx + cycle, so each schedule slot gets a turn every other cycle.
-    if (job !== 'news' && (!hasNames || (idx + cycle) % 2 === 0)) job = 'players';
+    if (job !== 'news' && job !== 'live') job = 'players';
   } else if (job === 'history_back' || job === 'players') {
     // While a match is running, quiet slots become live ticks.
     let running = '[]';
@@ -2919,6 +2925,23 @@ async function handleScheduled(env, scheduledTime) {
     }));
   }
   console.log('Scheduled handler completed');
+}
+
+// Join already-serialized KV array buckets into one JSON array. This keeps
+// browser page loads to one Worker invocation for large cached datasets.
+function combineArrayJsonChunks(chunks, label) {
+  const parts = [];
+  for (const raw of chunks) {
+    if (raw == null || raw === '') continue;
+    const value = String(raw).trim();
+    if (value === '[]') continue;
+    if (value.charAt(0) !== '[' || value.charAt(value.length - 1) !== ']') {
+      throw new Error(`Invalid cached ${label} array bucket`);
+    }
+    const inner = value.slice(1, -1).trim();
+    if (inner) parts.push(inner);
+  }
+  return '[' + parts.join(',') + ']';
 }
 
 // ─── FETCH HANDLER (improved with fallback) ─────────────────────────────
@@ -2976,6 +2999,32 @@ async function handleFetch(request, env) {
     return new Response(JSON.stringify({ session, expiresAt }), {
       status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders(origin) },
     });
+  }
+
+  // Public, read-only heartbeat: this endpoint exposes no tokens or provider
+  // data, and lets the owner verify that Cron runs even when nobody visits.
+  if (request.method === 'GET' && path === '/health') {
+    const lastCron = await readJson(env, KV_LAST_CRON, null);
+    const liveStatus = await readJson(env, KV_LIVE_STATUS, null);
+    const running = await readJson(env, KV_LIVE_RUNNING, null);
+    const upcoming = await readJson(env, KV_LIVE_UPCOMING, null);
+    const lastCronAt = lastCron?.at || null;
+    const lastCronMs = lastCronAt ? Date.parse(lastCronAt) : NaN;
+    const ageSeconds = Number.isFinite(lastCronMs)
+      ? Math.max(0, Math.floor((Date.now() - lastCronMs) / 1000))
+      : null;
+    return jsonResponse(JSON.stringify({
+      expectedCron: '*/3 * * * *',
+      lastScheduledAt: lastCronAt,
+      lastScheduledJob: lastCron?.job || null,
+      lastScheduledOk: lastCron?.ok ?? null,
+      lastScheduledError: lastCron?.error || null,
+      heartbeatAgeSeconds: ageSeconds,
+      heartbeatStale: ageSeconds === null || ageSeconds > 20 * 60,
+      runningMatchesCached: Array.isArray(running) ? running.length : 0,
+      upcomingMatchesCached: Array.isArray(upcoming) ? upcoming.length : 0,
+      refreshStatus: liveStatus || null,
+    }), origin, 'no-store');
   }
 
   // Reject unauthorized requests early
@@ -3095,6 +3144,68 @@ async function handleFetch(request, env) {
       return serveRaw(prefix + wk, 'public, max-age=60');
     };
 
+    // Live dashboard bundle: running/upcoming matches, GRID series and all
+    // cached states are read from KV in one HTTP invocation. No provider fetch.
+    if (path === '/csgo/live-snapshot') {
+      const [running, upcoming, gridSeries] = await Promise.all([
+        readJson(env, KV_LIVE_RUNNING, []),
+        readJson(env, KV_LIVE_UPCOMING, []),
+        readJson(env, KV_GRID_SERIES, []),
+      ]);
+      const seriesIds = [...new Set((Array.isArray(gridSeries) ? gridSeries : [])
+        .map(edge => String(edge?.node?.id || ''))
+        .filter(id => /^[\w-]{1,64}$/.test(id)))];
+      const gridStates = {};
+      const stateEntries = await Promise.all(seriesIds.map(async id => {
+        try {
+          const raw = await env.MATCH_DATA.get(GRID_STATE + id);
+          return raw ? [id, JSON.parse(raw)] : null;
+        } catch (_) {
+          return null;
+        }
+      }));
+      for (const entry of stateEntries) if (entry) gridStates[entry[0]] = entry[1];
+      return jsonResponse(JSON.stringify({
+        running: Array.isArray(running) ? running : [],
+        upcoming: Array.isArray(upcoming) ? upcoming : [],
+        gridSeries: Array.isArray(gridSeries) ? gridSeries : [],
+        gridStates,
+      }), origin, 'public, max-age=30, stale-while-revalidate=60');
+    }
+
+    // Batch team rosters so the Players/Teams pages do one KV-backed request,
+    // not one Worker invocation for each team.
+    if (path === '/csgo/teams') {
+      const ids = [...new Set((url.searchParams.get('ids') || '').split(',')
+        .map(id => id.trim()).filter(id => /^\d{1,20}$/.test(id)))].slice(0, 100);
+      const rosters = {};
+      await Promise.all(ids.map(async id => {
+        let raw = null;
+        try { raw = await env.MATCH_DATA.get(`team_roster_${id}`); } catch (_) {}
+        if (!raw) {
+          try { raw = await env.MATCH_DATA.get(`team_roster_stale_${id}`); } catch (_) {}
+        }
+        if (raw) {
+          try { rosters[id] = JSON.parse(raw); } catch (_) {}
+        }
+      }));
+      return jsonResponse(JSON.stringify(rosters), origin, 'public, max-age=60');
+    }
+
+    // Bundle all cached Swedish player pages into one response.
+    if (path === '/csgo/players' && url.searchParams.get('all') === '1') {
+      const state = await readJson(env, KV_PLAYERS_STATE, null);
+      const pageCount = Math.max(1, Math.min(20,
+        state?.complete ? Number(state.pages || 1) : Number(state?.page || 2) - 1));
+      const rawPages = await Promise.all(Array.from({ length: pageCount }, (_, i) =>
+        env.MATCH_DATA.get(PLAYERS_P + (i + 1)).catch(() => null)));
+      const players = combineArrayJsonChunks(rawPages, 'player');
+      return jsonResponse(
+        `{"complete":${!!state?.complete},"pages":${pageCount},"players":${players}}`,
+        origin, 'public, max-age=60'
+      );
+    }
+
     // /csgo/teams/{id} -> KV-only; roster refresh is cron-owned
     if (path.startsWith('/csgo/teams/')) {
       const teamId = path.split('/')[3] || '';
@@ -3125,10 +3236,23 @@ async function handleFetch(request, env) {
     if (path.includes('/matches/running')) return serveRaw(KV_LIVE_RUNNING);
     if (path.includes('/matches/upcoming')) return serveRaw(KV_LIVE_UPCOMING);
 
-    // /csgo/matches/past -> one week per page
+    // Bundle all cached weeks into one response for browser cache hydration.
+    if (path.includes('/matches/past') && url.searchParams.get('all') === '1') {
+      const weeks = await readJson(env, KV_HIST_WEEKS, []);
+      const keys = (Array.isArray(weeks) ? weeks : []).slice(0, 500).map(wk => HIST_W + wk);
+      const chunks = await Promise.all(keys.map(key => env.MATCH_DATA.get(key).catch(() => null)));
+      return jsonResponse(combineArrayJsonChunks(chunks, 'history'), origin, 'public, max-age=60');
+    }
+    // /csgo/matches/past -> one week per page (legacy-compatible)
     if (path.includes('/matches/past')) return serveWeekPage(KV_HIST_WEEKS, HIST_W);
 
-    // /csgo/player-stats -> one week per page
+    if (path.includes('/player-stats') && url.searchParams.get('all') === '1') {
+      const weeks = await readJson(env, KV_STATS_WEEKS, []);
+      const keys = (Array.isArray(weeks) ? weeks : []).slice(0, 32).map(wk => STATS_W + wk);
+      const chunks = await Promise.all(keys.map(key => env.MATCH_DATA.get(key).catch(() => null)));
+      return jsonResponse(combineArrayJsonChunks(chunks, 'player stats'), origin, 'public, max-age=60');
+    }
+    // /csgo/player-stats -> one week per page (legacy-compatible)
     if (path.includes('/player-stats')) return serveWeekPage(KV_STATS_WEEKS, STATS_W);
 
     // /csgo/season-totals - GRID series-aggregated per-player totals (see
