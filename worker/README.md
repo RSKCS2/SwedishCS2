@@ -40,13 +40,19 @@ All routes except `POST /session` require a valid `X-Session-Token` and the allo
 | Route | Method | Purpose |
 |---|---|---|
 | `/session` | POST | Verify Turnstile and issue a short-lived signed session |
+| `/health` | GET | Public read-only scheduled-job heartbeat (no credentials or provider data) |
 | `/status` | GET | Read-only cron, cache and provider diagnostics |
 | `/csgo/players?page=N` | GET | Cached player page, 100 players per page |
+| `/csgo/players?all=1` | GET | All cached player pages in one response |
+| `/csgo/live-snapshot` | GET | Running/upcoming matches plus cached GRID states in one response |
 | `/csgo/matches/running` | GET | Cached live match list |
 | `/csgo/matches/upcoming` | GET | Cached upcoming match list |
 | `/csgo/matches/past?page=N` | GET | Cached history, one calendar week per page |
+| `/csgo/matches/past?all=1` | GET | All cached history weeks in one response |
 | `/csgo/player-stats?page=N` | GET | Cached player stats, one calendar week per page |
+| `/csgo/player-stats?all=1` | GET | All cached player-stat weeks in one response |
 | `/csgo/teams/{id}` | GET | Cron-refreshed team roster |
+| `/csgo/teams?ids=ID,ID,...` | GET | Multiple cron-refreshed team rosters in one response |
 | `/news` | GET | Cached Fragbite news |
 | `/central` | POST | GRID-compatible cached series list |
 | `/live` | POST | GRID-compatible cached series state |
@@ -62,7 +68,9 @@ All routes except `POST /session` require a valid `X-Session-Token` and the allo
 
 The Worker rotates bounded jobs so expensive work does not run on every three-minute tick. Live data is refreshed frequently; history backfill, player stats, roster rotation and Fragbite news have their own schedule slots. KV data is written only when it changes where practical.
 
-The `/status` route reports the last recorded cron job, success/failure, error message, source status, player bootstrap state, history/stat week counts and cache ages. It never makes provider requests.
+The public `/health` route exposes only the last scheduled-job heartbeat, job name/result and cached live-match counts, so Cron can be checked without a browser session. The authenticated `/status` route additionally reports source status, player bootstrap state, history/stat week counts and cache ages. Neither route makes provider requests.
+
+Browser pages use bundled KV read routes for players, history, player stats and team rosters. The homepage polls one `/csgo/live-snapshot` route instead of making a separate Worker request for each match/GRID series. These routes only read cached KV data; provider refreshes remain scheduled.
 
 ## Deployment checklist
 
