@@ -2267,12 +2267,25 @@ async function storeHistoryMatches(env, compacted) {
 // ── PLAYER STATS STORAGE (rows appended as text, one bucket per week) ──────
 // Weeks with nothing left to do are remembered in stats_complete so later
 // ticks skip them with a single small read.
-function statsRowIdentity(row) {
-  if (row?.game_id == null) return null; // preserve legacy rows without a game key
-  const player = row.player_id != null
+function statsRowAliases(row) {
+  const player = row?.player_id != null
     ? `id:${row.player_id}`
-    : (row.player_name ? `name:${normPlayerName(row.player_name)}` : '');
-  return player ? `${row.game_id}|${player}` : null;
+    : (row?.player_name ? `name:${normPlayerName(row.player_name)}` : '');
+  if (!player) return [];
+
+  const aliases = [];
+  if (row.game_id != null) aliases.push(`game:${row.game_id}|${player}`);
+
+  // Previous Worker versions did not persist game_id/map. This secondary
+  // fingerprint lets a retry replace those legacy rows instead of doubling
+  // them when their game is reprocessed after a progress-write failure.
+  if (row.date && row.team_id != null) {
+    aliases.push([
+      'legacy', player, row.date, row.team_id, row.kills ?? 0, row.deaths ?? 0,
+      row.assists ?? 0, row.headshots ?? '', row.adr ?? '',
+    ].join('|'));
+  }
+  return aliases;
 }
 
 async function appendStatsRows(env, wk, rows) {
@@ -2296,22 +2309,41 @@ async function appendStatsRows(env, wk, rows) {
 
   const legacyRows = [];
   const keyedRows = new Map();
-  for (const row of existingRows) {
-    const identity = statsRowIdentity(row);
-    if (identity) keyedRows.set(identity, row);
-    else legacyRows.push(row);
-  }
-  for (const row of rows) {
-    const identity = statsRowIdentity(row);
-    if (identity) keyedRows.set(identity, row);
-    else legacyRows.push(row);
-  }
+  const aliasOwners = new Map();
+  const mergeRow = row => {
+    const aliases = statsRowAliases(row);
+    if (!aliases.length) {
+      legacyRows.push(row);
+      return;
+    }
+    const existingKey = aliases.map(alias => aliasOwners.get(alias)).find(Boolean);
+    const key = existingKey || aliases[0];
+    keyedRows.set(key, row);
+    for (const alias of aliases) aliasOwners.set(alias, key);
+  };
+  existingRows.forEach(mergeRow);
+  (rows || []).forEach(mergeRow);
 
   const serialized = JSON.stringify([...legacyRows, ...keyedRows.values()]);
   if (serialized !== existing && !(await safePut(env, key, serialized))) return false;
 
-  const weeks = await readJson(env, KV_STATS_WEEKS, []);
-  if (!Array.isArray(weeks)) return false;
+  let weeksRaw = null;
+  try {
+    weeksRaw = await env.MATCH_DATA.get(KV_STATS_WEEKS);
+  } catch (err) {
+    console.warn(`[STATS] Could not read week index: ${err.message}`);
+    return false;
+  }
+  let weeks = [];
+  if (weeksRaw) {
+    try {
+      weeks = JSON.parse(weeksRaw);
+      if (!Array.isArray(weeks)) throw new Error('stats week index is not an array');
+    } catch (err) {
+      console.error(`[STATS] Refusing to overwrite malformed week index: ${err.message}`);
+      return false;
+    }
+  }
   if (!weeks.includes(wk)) {
     weeks.push(wk);
     weeks.sort((a, b) => b - a);
