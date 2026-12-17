@@ -1893,11 +1893,16 @@ async function processStatsQueue(env) {
     }
   }
 
+  // Persist rows before marking games done. appendStatsRows is idempotent on
+  // game/player identity (including the old row format), so a failed progress
+  // write can safely retry without doubling the week's stats.
+  let persistenceFailed = false;
   for (const [wk, rows] of rowsByWeek) {
     const saved = await appendStatsRows(env, wk, rows);
     if (saved) {
       states.get(wk).done.push(...(gamesPendingPersist.get(wk) || []));
     } else {
+      persistenceFailed = true;
       console.error(`[STATS] Week ${wk} rows were not fully committed; games remain pending for retry`);
     }
   }
@@ -1910,6 +1915,9 @@ async function processStatsQueue(env) {
     }
   }
   await flushSeasonTotals(env);
+  if (persistenceFailed) {
+    throw new Error('One or more player-stat week buckets could not be committed; games remain pending for retry');
+  }
   return { processed: batch.length, newRows: newRowCount, remaining: -1, gaveUp: gaveUpCount };
 }
 
