@@ -1841,7 +1841,10 @@ async function processStatsQueue(env) {
   let gaveUpCount = 0;
 
   for (const meta of batch) {
-    const st = states.get(meta.wk);
+    const st = states.get(meta.wk) || { done: [], fail: {} };
+    st.done = Array.isArray(st.done) ? st.done : [];
+    st.fail = st.fail && typeof st.fail === 'object' ? st.fail : {};
+    states.set(meta.wk, st);
     touched.add(meta.wk);
     let rows = [];
     const isGridNativeGame = typeof meta.matchId === 'string' && meta.matchId.startsWith('grid-');
@@ -1901,7 +1904,9 @@ async function processStatsQueue(env) {
   for (const wk of touched) {
     const st = states.get(wk);
     st.done = [...new Set((st.done || []).map(String))];
-    await safePut(env, SSTATE_W + wk, JSON.stringify(st));
+    if (!(await safePut(env, SSTATE_W + wk, JSON.stringify(st)))) {
+      throw new Error(`Could not persist player-stat progress for week ${wk}; idempotent rows will be retried`);
+    }
   }
   await flushSeasonTotals(env);
   return { processed: batch.length, newRows: newRowCount, remaining: -1, gaveUp: gaveUpCount };
@@ -2124,35 +2129,50 @@ async function refreshPlayersPage(env) {
     last = !g.hasNext;
   }
 
-  await putIfChanged(env, PLAYERS_P + page, JSON.stringify(compact));
+  if (await putIfChanged(env, PLAYERS_P + page, JSON.stringify(compact)) === null) {
+    throw new Error(`Could not persist Swedish player page ${page}; page cursor was not advanced`);
+  }
   for (const p of compact) {
     if (p.current_team?.id) building[String(p.current_team.id)] = p.current_team.name || '';
   }
 
   if (last) {
     // Blank any pages left over from a longer previous list.
-    for (let i = page + 1; i <= (st.pages || 0); i++) await putIfChanged(env, PLAYERS_P + i, '[]');
+    for (let i = page + 1; i <= (st.pages || 0); i++) {
+      if (await putIfChanged(env, PLAYERS_P + i, '[]') === null) {
+        throw new Error(`Could not clear obsolete Swedish player page ${i}`);
+      }
+    }
     const teamPlayers = Object.entries(building).map(([id, name]) => ({ current_team: { id, name } }));
     const numeric = teamPlayers.filter(p => /^\d+$/.test(String(p.current_team.id)));
     // Team metadata (id list and name list) is write-on-change, as before.
     // A GRID built pass has no PandaScore ids, so it must not overwrite the
     // stored id list; it only refreshes the names.
     if (numeric.length) {
-      await saveSwedishTeamMetadata(numeric, env);
+      const metadataWrites = await saveSwedishTeamMetadata(numeric, env);
+      if (metadataWrites.some(result => result === null)) throw new Error('Could not persist Swedish team metadata');
     } else {
       const names = [...new Set(teamPlayers.map(p => p.current_team.name).filter(Boolean))];
-      if (names.length) await putIfChanged(env, KV_SWEDISH_TEAM_NAMES, names);
+      if (names.length && await putIfChanged(env, KV_SWEDISH_TEAM_NAMES, names) === null) {
+        throw new Error('Could not persist Swedish team names');
+      }
     }
     const map = {};
     for (const p of numeric) map[p.current_team.id] = p.current_team.name;
-    if (Object.keys(map).length) await putIfChanged(env, KV_TEAM_MAP, map);
-    await safePut(env, KV_PLAYERS_STATE, JSON.stringify({
+    if (Object.keys(map).length && await putIfChanged(env, KV_TEAM_MAP, map) === null) {
+      throw new Error('Could not persist Swedish team map');
+    }
+    if (!(await safePut(env, KV_PLAYERS_STATE, JSON.stringify({
       page: 1, building: {}, complete: true, pages: page, src: 'pandascore', gridAfter: null,
-    }));
+    })))) {
+      throw new Error('Could not publish completed Swedish player refresh');
+    }
   } else {
-    await safePut(env, KV_PLAYERS_STATE, JSON.stringify({
+    if (!(await safePut(env, KV_PLAYERS_STATE, JSON.stringify({
       page: page + 1, building, complete: !!st.complete, pages: st.pages || 0, src, gridAfter,
-    }));
+    })))) {
+      throw new Error('Could not persist Swedish player pagination cursor');
+    }
   }
 }
 
@@ -2164,22 +2184,36 @@ function pairKey(m) {
 
 async function storeHistoryMatches(env, compacted) {
   const groups = new Map();
-  for (const m of compacted) {
+  for (const m of compacted || []) {
     const wk = weekKey(m.begin_at);
     if (wk === null) continue;
     if (!groups.has(wk)) groups.set(wk, []);
     groups.get(wk).push(m);
   }
-  if (!groups.size) return;
+  if (!groups.size) return true;
 
   for (const [wk, list] of groups) {
     const key = HIST_W + wk;
     let existing = null;
-    try { existing = await env.MATCH_DATA.get(key); } catch (_) {}
+    try {
+      existing = await env.MATCH_DATA.get(key);
+    } catch (err) {
+      console.error(`[HISTORY] Could not read week ${wk}; preserving source cursor for retry: ${err.message}`);
+      return false;
+    }
+
     const byId = new Map();
     if (existing) {
-      try { for (const m of JSON.parse(existing)) byId.set(m.id, m); } catch (_) {}
+      try {
+        const parsed = JSON.parse(existing);
+        if (!Array.isArray(parsed)) throw new Error('stored week is not an array');
+        for (const m of parsed) byId.set(String(m.id), m);
+      } catch (err) {
+        console.error(`[HISTORY] Refusing to overwrite malformed week ${wk}: ${err.message}`);
+        return false;
+      }
     }
+
     for (const m of list) {
       // A PandaScore copy replaces a GRID copy of the same match.
       if (m.source !== 'grid') {
@@ -2191,18 +2225,43 @@ async function storeHistoryMatches(env, compacted) {
           }
         }
       }
-      byId.set(m.id, m);
+      byId.set(String(m.id), m);
     }
-    // ISO timestamps sort correctly as plain strings, cheaper than Date parsing.
+
     const merged = [...byId.values()].sort((a, b) => (a.begin_at < b.begin_at ? 1 : a.begin_at > b.begin_at ? -1 : 0));
-    await putIfDifferent(env, key, JSON.stringify(merged), existing);
+    if (await putIfDifferent(env, key, JSON.stringify(merged), existing) === null) {
+      console.error(`[HISTORY] KV write failed for week ${wk}; source cursor was not advanced`);
+      return false;
+    }
   }
 
-  const weeks = await readJson(env, KV_HIST_WEEKS, []);
+  let weeksRaw = null;
+  try {
+    weeksRaw = await env.MATCH_DATA.get(KV_HIST_WEEKS);
+  } catch (err) {
+    console.error(`[HISTORY] Could not read week index: ${err.message}`);
+    return false;
+  }
+
+  let weeks = [];
+  if (weeksRaw) {
+    try {
+      weeks = JSON.parse(weeksRaw);
+      if (!Array.isArray(weeks)) throw new Error('week index is not an array');
+    } catch (err) {
+      console.error(`[HISTORY] Refusing to overwrite malformed week index: ${err.message}`);
+      return false;
+    }
+  }
+
   const set = new Set(weeks);
-  let added = false;
-  for (const wk of groups.keys()) if (!set.has(wk)) { set.add(wk); added = true; }
-  if (added) await safePut(env, KV_HIST_WEEKS, JSON.stringify([...set].sort((a, b) => b - a)));
+  for (const wk of groups.keys()) set.add(wk);
+  const nextWeeks = [...set].sort((a, b) => b - a);
+  if (await putIfDifferent(env, KV_HIST_WEEKS, JSON.stringify(nextWeeks), weeksRaw) === null) {
+    console.error('[HISTORY] Week index write failed; source cursor was not advanced');
+    return false;
+  }
+  return true;
 }
 
 // ── PLAYER STATS STORAGE (rows appended as text, one bucket per week) ──────
@@ -2658,12 +2717,12 @@ async function refreshLiveData(env, metadataTick) {
 
   const runWritten = await putIfChanged(env, KV_LIVE_RUNNING, finalize(runningMatches));
   const upWritten = await putIfChanged(env, KV_LIVE_UPCOMING, finalize(upcomingMatches));
-  await putIfChanged(env, KV_LIVE_STATUS, liveStatus);
-  if (runWritten === null || upWritten === null) {
+  const statusWritten = await putIfChanged(env, KV_LIVE_STATUS, liveStatus);
+  if (runWritten === null || upWritten === null || statusWritten === null) {
     console.error('[CRON] LIVE DATA KV WRITE FAILED. The site will keep serving the last successfully saved snapshot.');
-  } else {
-    console.log(`Live data ${runWritten || upWritten ? 'saved' : 'unchanged'} - ${runningMatches.length} running + ${upcomingMatches.length} upcoming matches (players=${playersSource}, running=${runningSource}, upcoming=${upcomingSource})`);
+    throw new Error('Live snapshot KV write failed');
   }
+  console.log(`Live data ${runWritten || upWritten || statusWritten ? 'saved' : 'unchanged'} - ${runningMatches.length} running + ${upcomingMatches.length} upcoming matches (players=${playersSource}, running=${runningSource}, upcoming=${upcomingSource})`);
 
   return swedishTeamNames;
 }
@@ -2719,9 +2778,13 @@ async function refreshHistory(env, swedishTeamNames, mode = 'recent') {
       out.push(stripGridState(gridSeriesToPandaMatch(s, state)));
       handled.push(String(s.id));
     }
-    if (out.length) await storeHistoryMatches(env, out);
+    if (out.length && !(await storeHistoryMatches(env, out))) {
+      throw new Error('GRID history buckets were not committed; keeping the backfill window for retry');
+    }
     st.seen = [...(st.seen || []), ...handled].slice(-400);
-    await putIfChanged(env, KV_HIST_STATE, st);
+    if (await putIfChanged(env, KV_HIST_STATE, st) === null) {
+      throw new Error('Could not persist GRID history cursor');
+    }
   };
 
   const ids = await getTeamIds(env);
@@ -2732,11 +2795,15 @@ async function refreshHistory(env, swedishTeamNames, mode = 'recent') {
       ids
     ), null);
     if (r) {
-      await storeHistoryMatches(env, r.matches.map(compactMatch));
+      if (!(await storeHistoryMatches(env, r.matches.map(compactMatch)))) {
+        throw new Error('PandaScore history buckets were not committed; keeping the page cursor for retry');
+      }
       if (back) {
         st.p = page + 1;
         if (r.rawCount < HIST_PER_PAGE || st.p > HIST_MAX_PAGES) st.full = true;
-        await putIfChanged(env, KV_HIST_STATE, st);
+        if (await putIfChanged(env, KV_HIST_STATE, st) === null) {
+          throw new Error('Could not persist PandaScore history cursor');
+        }
       }
       return;
     }
