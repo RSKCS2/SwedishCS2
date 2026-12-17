@@ -89,9 +89,9 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=5"></script>
+<script src="shared.js?v=6"></script>
 <script>
-const LIVE_TTL     = 30  * 1000;
+const LIVE_TTL     = 2 * 60 * 1000;
 const UPCOMING_TTL = 5   * 60 * 1000;
 
 let pollTimer = null;
@@ -126,79 +126,56 @@ async function fetchMatches() {
     await ensureSwedishData();
 
     const historyP = ensureMatchHistory().catch(e => { console.warn('[SWE] History unavailable for H2H:', e); return []; });
-    const statsP   = ensurePlayerGameStats().catch(e => { console.warn('[SWE] Player stats unavailable for sidebar:', e); return []; });
-    const valveP   = fetchValveStandings('global').catch(e => { console.warn('[SWE] Valve standings unavailable for sidebar:', e); return []; });
+    const statsP = ensurePlayerGameStats().catch(e => { console.warn('[SWE] Player stats unavailable for sidebar:', e); return []; });
+    const valveP = fetchValveStandings('global').catch(e => { console.warn('[SWE] Valve standings unavailable for sidebar:', e); return []; });
 
-    // "Top Players This Month" only needs player stats + Valve standings,
-    // not the always-live match fetch below or match history (history is
-    // only needed for the H2H line on upcoming cards). Render it as soon
-    // as those resolve (near-instant once cached) instead of waiting on
-    // the live match fetch, which is what made the sidebar feel slow even
-    // when the roster/stats data itself was already cached.
-    Promise.all([statsP, valveP]).then(([s, v]) => {
-      playerStatRows = s || [];
-      valveGlobalCache = v || [];
+    Promise.all([statsP, valveP]).then(([stats, standings]) => {
+      playerStatRows = stats || [];
+      valveGlobalCache = standings || [];
       renderSidebar();
     });
 
-    const [runningList, upcomingList, history, statRows] = await Promise.all([
-      pandaFetch('/csgo/matches/running?per_page=50&include=opponents,results,games,pick_bans'),
-      pandaFetch('/csgo/matches/upcoming?per_page=30&sort=begin_at&include=opponents'),
-      // Client-side only, served straight from the Worker's KV cache (no
-      // PandaScore hit) — used purely for the head-to-head line on
-      // upcoming cards.
+    const [snapshot, history, statRows] = await Promise.all([
+      pandaFetch('/csgo/live-snapshot'),
       historyP,
-      // Also KV-backed, no live PandaScore hit — feeds real K/D/ADR into
-      // the "Top Players" sidebar instead of the old placeholder numbers.
       statsP,
     ]);
+    if (!snapshot || !Array.isArray(snapshot.running) || !Array.isArray(snapshot.upcoming)) {
+      throw new Error('Live snapshot endpoint returned an invalid response');
+    }
+
     historyMatches = history || [];
     playerStatRows = statRows || [];
 
-    const sweRunning  = runningList.filter(hasSweTeam);
-    const sweUpcoming = upcomingList.filter(hasSweTeam);
+    const sweRunning = snapshot.running.filter(hasSweTeam);
+    const sweUpcoming = snapshot.upcoming.filter(hasSweTeam);
+    const gridSeries = (snapshot.gridSeries || [])
+      .map(edge => edge?.node || edge)
+      .filter(series => series?.title?.nameShortened === 'cs2');
+    const gridStates = snapshot.gridStates || {};
 
-    let gridSeries = [];
-    try {
-      const now = new Date();
-      const gte = new Date(now - 3 * 60 * 60 * 1000).toISOString();
-      const lte = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
-      const gd  = await gridFetch('/central', QUERY_CS2_SERIES, { gte, lte });
-      gridSeries = (gd?.allSeries?.edges || []).map(e => e.node).filter(s => s.title?.nameShortened === 'cs2');
-    } catch(e) { console.warn('[GRID] Central failed:', e); }
-
-    const enriched = await Promise.all(sweRunning.map(async match => {
+    const enriched = sweRunning.map(match => {
       const t1 = match.opponents?.[0]?.opponent;
       const t2 = match.opponents?.[1]?.opponent;
       const gridMatch = findGridSeries(t1?.name, t2?.name, gridSeries);
-      let state = null;
-      if (gridMatch) {
-        try {
-          const sd = await gridFetch('/live', QUERY_SERIES_STATE, { id: gridMatch.id });
-          state = sd?.seriesState || null;
-        } catch(e) { console.warn('[GRID] State failed:', e); }
-      }
+      const state = gridMatch ? (gridStates[gridMatch.id] || null) : null;
       return { ...match, gridMatch, state };
-    }));
+    });
 
     cacheSet('swe_live', { live: enriched, upcoming: sweUpcoming });
-
     const scoreKey = JSON.stringify(enriched.map(m => ({
       id: m.id,
       games: m.state?.games?.map(g => g.teams?.map(t => t.score)),
     })));
-
     if (scoreKey !== lastScoreKey) {
       lastScoreKey = scoreKey;
       renderMatches(enriched, sweUpcoming);
     }
 
     renderSidebar();
-
     const interval = enriched.length > 0 ? LIVE_TTL : sweUpcoming.length > 0 ? UPCOMING_TTL : 15 * 60 * 1000;
     clearTimeout(pollTimer);
     pollTimer = setTimeout(fetchMatches, interval);
-
   } catch(err) {
     console.error('[SWE CS2] Fetch error:', err);
     if (!cacheGet('swe_live')) {
@@ -210,7 +187,7 @@ async function fetchMatches() {
         </div>`;
     }
     clearTimeout(pollTimer);
-    pollTimer = setTimeout(fetchMatches, 60 * 1000);
+    pollTimer = setTimeout(fetchMatches, 2 * 60 * 1000);
   }
 }
 
