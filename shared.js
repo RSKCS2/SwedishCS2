@@ -487,9 +487,13 @@ async function ensureMatchHistory() {
   const HISTORY_STALE_MS  = 2 * 60 * 60 * 1000;
 
   await ensureSwedishData();
-  // v3 is retained as a fallback snapshot while v4 is rebuilt page-by-page.
-  let matches = (cacheGet(HISTORY_KEY) || cacheGet('swe_history_v3') || [])
-    .filter(m => m.begin_at && m.opponents?.length === 2);
+  // Keep the previous complete cache until the new version has been rebuilt.
+  const currentCache = cacheGet(HISTORY_KEY);
+  const legacyCache = cacheGet('swe_history_v3');
+  const savedMatches = Array.isArray(currentCache) && currentCache.length
+    ? currentCache
+    : (Array.isArray(legacyCache) && legacyCache.length ? legacyCache : (currentCache || []));
+  let matches = savedMatches.filter(m => m.begin_at && m.opponents?.length === 2);
 
   const lastFetch = parseInt(localStorage.getItem(HISTORY_FETCH_KEY) || '0', 10);
   const isStale   = Date.now() - lastFetch > HISTORY_STALE_MS;
@@ -499,22 +503,11 @@ async function ensureMatchHistory() {
     // so only an empty page ends the walk. Never mark a capped/failed walk
     // fresh; the next visit must be allowed to continue the backfill.
     //
-    // Each page is merged into `matches` (and persisted) as soon as it
-    // lands, instead of only after the whole walk finishes. Previously a
-    // single transient failure partway through (page 3 timing out, say)
-    // threw past the loop entirely and the catch below discarded every
-    // page already fetched in that run — on a first visit, or right after
-    // the swe_history_v3 cache had been cleared, that meant one flaky
-    // request could make history look completely "erased" even though
-    // most of it had just been fetched successfully.
-    // A single transient failure on one page (page 13 of 88 timing out,
-    // say) used to abort the entire walk immediately, keeping whatever
-    // had merged so far — so an "All Time" total could land almost
-    // anywhere depending purely on where a network blip happened to hit
-    // that particular reload, which is what made the count swing wildly
-    // (1300 one refresh, 2400 the next) instead of settling once the
-    // real history was fully fetched. Retry a failing page a few times
-    // with a short backoff before treating it as a real failure.
+    // Persist each successful weekly page immediately so a later network
+    // timeout does not discard already fetched history. The v3 local cache
+    // remains the visible fallback until this version has progressed.
+    // Retry a failing page a few times with a short backoff before treating
+    // it as a real failure.
     const PAGE_RETRIES = 3;
     const MAX_HISTORY_PAGES = 500; // matches the Worker route's hard page bound.
     let page = 1;
@@ -524,7 +517,7 @@ async function ensureMatchHistory() {
       let attempt = 0;
       for (;;) {
         try {
-          pastPage = await pandaFetch(`/csgo/matches/past?per_page=100&page=${page}&include=opponents,results,games,winner`, { bypassGuard: true });
+          pastPage = await pandaFetch(`/csgo/matches/past?page=${page}&include=opponents,results,games,winner`, { bypassGuard: true });
           break;
         } catch(e) {
           attempt++;
