@@ -487,7 +487,9 @@ async function ensureMatchHistory() {
   const HISTORY_STALE_MS  = 2 * 60 * 60 * 1000;
 
   await ensureSwedishData();
-  let matches = (cacheGet(HISTORY_KEY) || []).filter(m => m.begin_at && m.opponents?.length === 2);
+  // v3 is retained as a fallback snapshot while v4 is rebuilt page-by-page.
+  let matches = (cacheGet(HISTORY_KEY) || cacheGet('swe_history_v3') || [])
+    .filter(m => m.begin_at && m.opponents?.length === 2);
 
   const lastFetch = parseInt(localStorage.getItem(HISTORY_FETCH_KEY) || '0', 10);
   const isStale   = Date.now() - lastFetch > HISTORY_STALE_MS;
@@ -694,12 +696,17 @@ async function ensurePlayerGameStats() {
   const MAX_STATS_PAGES = 32; // covers the Worker's 90-day collection window with headroom.
 
   let rows = cacheGet(STATS_KEY) || [];
+  // Keep the previous complete cache available until every weekly page in the
+  // new version has arrived. A half-refreshed stat list is worse than stale data.
   const staleRows = rows.length ? rows : (cacheGet('swe_player_stats_v1') || []);
+  if (!rows.length && staleRows.length) rows = staleRows;
+
   const lastFetch = parseInt(localStorage.getItem(STATS_FETCH_KEY) || '0', 10);
   const isStale = Date.now() - lastFetch > STATS_STALE_MS;
 
   if (isStale || !rows.length) {
     let complete = false;
+    const fetched = [];
     try {
       let page = 1;
       while (page <= MAX_STATS_PAGES) {
@@ -709,20 +716,22 @@ async function ensurePlayerGameStats() {
           complete = true;
           break;
         }
-        rows = mergePlayerStatRows(rows, batch);
-        cacheSet(STATS_KEY, rows); // retain every successful week if a later page fails.
+        fetched.push(...batch);
         page++;
       }
       if (!complete && page > MAX_STATS_PAGES) {
         throw new Error(`Player stats exceeded ${MAX_STATS_PAGES} weekly pages; leaving refresh stale for retry`);
       }
+      // Replace the previous snapshot only after the Worker confirms the walk
+      // ended with an empty page. The Worker uses one calendar week per page.
+      rows = mergePlayerStatRows([], fetched);
+      if (rows.length) cacheSet(STATS_KEY, rows);
       localStorage.setItem(STATS_FETCH_KEY, Date.now().toString());
     } catch(e) {
-      console.warn('[SWE] Failed to complete player-stat refresh; retaining cached weeks:', e);
+      console.warn('[SWE] Failed to complete player-stat refresh; retaining last-known-good data:', e);
+      rows = staleRows;
     }
   }
-
-  if (!rows.length && staleRows.length) rows = staleRows;
   return rows;
 }
 
