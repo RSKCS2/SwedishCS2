@@ -359,3 +359,37 @@ input:focus, select:focus, button:focus-visible, a:focus-visible {
     transform: none;
   }
 }
+
+
+.scoreboard-hero {
+  background:
+    linear-gradient(105deg, rgba(28, 48, 64, .88), rgba(17, 26, 35, .9) 54%, rgba(19, 27, 35, .95)),
+    #151e27;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+}
+.scoreboard-count {
+  min-width: 82px;
+  padding: 9px 12px;
+  border: 1px solid rgba(130, 151, 168, .18);
+  border-radius: 8px;
+  background: rgba(5, 10, 15, .28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.scoreboard-count strong {
+  color: #f0f4f7;
+  font-size: 1.3rem;
+  line-height: 1.1;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+.scoreboard-count span {
+  margin-top: 5px;
+  color: var(--swe-muted);
+  font-size: .58rem;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: .1em;
+}
