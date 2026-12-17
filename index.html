@@ -136,7 +136,7 @@ async function fetchMatches() {
     });
 
     const [snapshot, history, statRows] = await Promise.all([
-      pandaFetch('/csgo/live-snapshot'),
+      pandaFetch('/csgo/live-snapshot', { bypassGuard: true }),
       historyP,
       statsP,
     ]);
