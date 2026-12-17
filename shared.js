@@ -187,9 +187,8 @@ function markPandaScoreUnavailable() {
 
 // ── PANDASCORE REST ───────────────────────────────────────────────────────
 // bypassGuard: set true for Worker routes that are KV-backed and never call
-// PandaScore live in the request path (/csgo/matches/past, /csgo/player-stats).
-// Those routes always return 200, so calling them while _pandaScoreUnavailable
-// is true is safe and should not be blocked by an unrelated outage.
+// PandaScore in the visitor request path (players, teams, running/upcoming,
+// history, player stats, news and the bundled live snapshot).
 async function pandaFetch(path, { bypassGuard = false } = {}) {
   if (isPandaScoreUnavailable() && !bypassGuard) {
     throw new Error('PandaScore backend is in a short outage cooldown');
