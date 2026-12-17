@@ -239,7 +239,7 @@ function renderMatches(live, upcoming) {
       </div>
     </section>`;
   if (!live.length && !upcoming.length) {
-    html = `
+    html += `
       <div class="flex flex-col items-center justify-center py-24 text-center gap-3">
         <span class="material-symbols-outlined text-5xl text-on-surface-variant/50">satellite_alt</span>
         <h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface">No Swedish Matches</h3>
