@@ -15,37 +15,39 @@
 </head>
 <body class="bg-surface-blue text-on-surface font-body-md antialiased min-h-screen flex flex-col">
 
-<nav class="bg-surface-blue/80 backdrop-blur-xl font-body-md text-body-md full-width top-0 sticky z-50 flex justify-between items-center w-full px-container-padding max-w-[1200px] mx-auto h-16 border-b border-outline-variant/20">
-  <div class="flex items-center gap-6">
-    <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2 site-brand"><svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg><span class="site-brand-copy"><strong>SweCS2</strong><small>SWEDISH CS2 TRACKER</small></span></a>
-    <div class="site-desktop-nav hidden md:flex gap-6">
-      <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="./">Live Scores</a>
-      <a class="nav-link text-swedish-gold font-bold border-b-2 border-swedish-gold pb-1" href="history" aria-current="page">Results</a>
-      <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="teams">Teams</a>
-      <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="players">Players</a>
+<nav class="bg-surface-blue/80 backdrop-blur-xl full-width top-0 sticky z-50 border-b border-outline-variant/20">
+  <div class="flex justify-between items-center w-full px-container-padding max-w-[1200px] mx-auto h-16">
+    <div class="flex items-center gap-8">
+      <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2 site-brand"><svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg><span class="site-brand-copy"><strong>SweCS2</strong><small>SWEDISH CS2 TRACKER</small></span></a>
+      <div class="site-desktop-nav hidden md:flex gap-6">
+        <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="./">Live Scores</a>
+        <a class="nav-link text-swedish-gold font-bold border-b-2 border-swedish-gold pb-1" href="history" aria-current="page">Results</a>
+        <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="teams">Teams</a>
+        <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="players">Players</a>
+      </div>
     </div>
-  </div>
-  <div class="hidden md:flex items-center gap-2">
-    <div class="relative">
-      <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm">search</span>
-      <input id="search-input" type="text" autocomplete="off"
-        class="bg-deep-navy text-on-surface border border-outline-variant/30 rounded-full pl-9 pr-4 py-1.5 focus:outline-none focus:border-swedish-gold font-metadata text-sm w-64"
-        placeholder="Search teams or tournaments…" oninput="onSearch(this.value)" />
+    <div class="hidden md:flex items-center gap-2">
+      <div class="relative">
+        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm">search</span>
+        <input id="search-input" type="text" autocomplete="off"
+          class="bg-deep-navy border border-outline-variant/30 rounded-full py-1.5 pl-9 pr-4 text-sm text-on-surface focus:outline-none focus:border-swedish-gold w-64"
+          placeholder="Search teams or tournaments…" oninput="onSearch(this.value)" />
+      </div>
+      <button type="button" onclick="sharePage('SweCS2 · Match History')" aria-label="Share this page"
+        class="w-9 h-9 flex items-center justify-center rounded-full bg-deep-navy border border-outline-variant/30 text-on-surface-variant hover:text-swedish-gold hover:border-swedish-gold transition-colors shrink-0">
+        <span class="material-symbols-outlined text-lg">share</span>
+      </button>
     </div>
-    <button type="button" onclick="sharePage('SweCS2 · Match History')" aria-label="Share this page"
-      class="w-9 h-9 flex items-center justify-center rounded-full bg-deep-navy border border-outline-variant/30 text-on-surface-variant hover:text-swedish-gold hover:border-swedish-gold transition-colors shrink-0">
-      <span class="material-symbols-outlined text-lg">share</span>
-    </button>
-  </div>
-  <div class="flex items-center gap-2 md:hidden">
-    <button type="button" onclick="sharePage('SweCS2 · Match History')" aria-label="Share this page"
-      class="w-9 h-9 flex items-center justify-center rounded-full bg-deep-navy border border-outline-variant/30 text-on-surface-variant hover:text-swedish-gold hover:border-swedish-gold transition-colors shrink-0">
-      <span class="material-symbols-outlined text-lg">share</span>
-    </button>
-    <button id="mobile-menu-btn" type="button" onclick="toggleMobileMenu()" aria-expanded="false" aria-controls="mobile-menu" aria-label="Toggle navigation menu"
-      class="w-9 h-9 flex items-center justify-center rounded-full bg-deep-navy border border-outline-variant/30 text-on-surface-variant">
-      <span class="material-symbols-outlined text-lg">menu</span>
-    </button>
+    <div class="flex items-center gap-2 md:hidden">
+      <button type="button" onclick="sharePage('SweCS2 · Match History')" aria-label="Share this page"
+        class="w-9 h-9 flex items-center justify-center rounded-full bg-deep-navy border border-outline-variant/30 text-on-surface-variant hover:text-swedish-gold hover:border-swedish-gold transition-colors shrink-0">
+        <span class="material-symbols-outlined text-lg">share</span>
+      </button>
+      <button id="mobile-menu-btn" type="button" onclick="toggleMobileMenu()" aria-expanded="false" aria-controls="mobile-menu" aria-label="Toggle navigation menu"
+        class="w-9 h-9 flex items-center justify-center rounded-full bg-deep-navy border border-outline-variant/30 text-on-surface-variant">
+        <span class="material-symbols-outlined text-lg">menu</span>
+      </button>
+    </div>
   </div>
 </nav>
 <div id="mobile-menu" class="hidden md:hidden bg-surface-blue/95 backdrop-blur-xl border-b border-outline-variant/20 px-container-padding py-3 flex flex-col gap-1 sticky top-16 z-40">
@@ -53,6 +55,12 @@
   <a class="nav-link text-swedish-gold font-bold py-2" href="history" aria-current="page">Results</a>
   <a class="nav-link text-on-surface-variant font-medium py-2" href="teams">Teams</a>
   <a class="nav-link text-on-surface-variant font-medium py-2" href="players">Players</a>
+  <div class="relative mt-2">
+    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm">search</span>
+    <input type="text" autocomplete="off"
+      class="w-full bg-deep-navy border border-outline-variant/30 rounded-full py-2 pl-9 pr-4 text-sm text-on-surface focus:outline-none focus:border-swedish-gold"
+      placeholder="Search teams or tournaments…" oninput="onSearch(this.value)" />
+  </div>
 </div>
 
 <main class="flex-grow w-full max-w-[1200px] mx-auto px-container-padding py-stack-lg flex flex-col gap-stack-lg">
@@ -69,13 +77,6 @@
         </div>
       </div>
     </header>
-
-    <div class="relative md:hidden">
-      <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm">search</span>
-      <input type="text" autocomplete="off"
-        class="w-full bg-deep-navy text-on-surface border border-outline-variant/30 rounded-full pl-9 pr-4 py-2 focus:outline-none focus:border-swedish-gold font-metadata text-sm"
-        placeholder="Search teams or tournaments…" oninput="onSearch(this.value)" />
-    </div>
 
     <div class="bg-deep-navy rounded-xl p-4 border border-outline-variant/20 flex flex-wrap gap-2 items-center">
       <span class="font-label-caps text-label-caps text-on-surface-variant mr-2">PERIOD:</span>
