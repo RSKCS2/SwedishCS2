@@ -21,11 +21,8 @@
 <nav class="bg-surface-blue/80 backdrop-blur-xl full-width top-0 sticky z-50 border-b border-outline-variant/20">
   <div class="flex justify-between items-center w-full px-container-padding max-w-[1200px] mx-auto h-16">
     <div class="flex items-center gap-8">
-      <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2">
-        <svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg>
-        SweCS2
-      </a>
-      <div class="hidden md:flex gap-6 items-center h-full">
+      <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2 site-brand"><svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg><span class="site-brand-copy"><strong>SweCS2</strong><small>SWEDISH CS2 TRACKER</small></span></a>
+      <div class="site-desktop-nav hidden md:flex gap-6 items-center h-full">
         <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200 h-full flex items-center" href="./">Live Scores</a>
         <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200 h-full flex items-center" href="history">Results</a>
         <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200 h-full flex items-center" href="teams">Teams</a>
@@ -71,12 +68,23 @@
 
 <main class="flex-1 w-full max-w-[1200px] mx-auto px-container-padding py-stack-md flex gap-gutter">
   <div class="flex-1 flex flex-col gap-stack-md">
-    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-2">
-      <div>
-        <h1 class="font-display-lg text-display-lg text-on-surface">Swedish Players</h1>
-        <p class="text-on-surface-variant font-body-md text-body-md mt-2">Every tracked SE-nationality CS2 player</p>
+    <header class="page-hero">
+      <div class="page-hero-copy">
+        <div class="page-hero-eyebrow">Swedish CS2 · Player index</div>
+        <h1>Players, ranked by performance.</h1>
+        <p>Explore every tracked Swedish player. The leaderboard blends K/D, ADR, map sample size and the strength of each player's team — not just raw numbers.</p>
+        <div class="page-hero-tags">
+          <span>PERIOD-BASED STATS</span>
+          <span>K/D + ADR</span>
+          <span>VALVE RANK CONTEXT</span>
+        </div>
       </div>
-    </div>
+      <div class="page-hero-metrics" aria-label="Player index overview">
+        <div class="page-hero-metric"><strong id="player-total">—</strong><span>PLAYERS</span></div>
+        <div class="page-hero-metric"><strong id="player-team-total">—</strong><span>TEAMS</span></div>
+        <div class="page-hero-metric"><strong id="player-stat-total">—</strong><span>WITH STATS</span></div>
+      </div>
+    </header>
 
     <div class="bg-deep-navy rounded-xl p-4 border border-outline-variant/20 flex flex-wrap gap-2 items-center">
       <span class="font-label-caps text-label-caps text-on-surface-variant mr-2">PERIOD:</span>
@@ -259,6 +267,16 @@ function recomputeTierMap() {
 }
 
 function renderPlayers() {
+  const setText = (id, value) => {
+    const node = document.getElementById(id);
+    if (node) node.textContent = value;
+  };
+  const trackedTeams = new Set(allPlayers.map(p => p.current_team?.id).filter(Boolean));
+  const playersWithStats = allPlayers.filter(p => (playerStatMap[p.id]?.maps_played || 0) > 0).length;
+  setText('player-total', allPlayers.length);
+  setText('player-team-total', trackedTeams.size);
+  setText('player-stat-total', playersWithStats);
+
   let players = allPlayers.slice();
   if (teamFilterId) players = players.filter(p => String(p.current_team?.id) === String(teamFilterId));
   if (playerQuery) players = players.filter(p => (p.name || '').toLowerCase().includes(playerQuery));
@@ -322,12 +340,12 @@ function renderPlayerCard(p, position) {
   if (stats.multikills) statCols.push({ label: 'Multi-K', value: stats.multikills });
 
   const medal = rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : null;
-  const cardMedalCls  = medal ? `rank-${medal} rank-shine` : '';
-  const badgeMedalCls = medal ? `rank-badge-${medal}` : 'bg-swedish-gold text-deep-navy';
+  const podiumLabel = medal === 'gold' ? 'TOP PLAYER' : medal === 'silver' ? 'RUNNER-UP' : medal === 'bronze' ? 'THIRD PLACE' : 'PLAYER RANK';
+  const cardMedalCls = medal ? `rank-${medal} rank-shine` : '';
 
   return `
   <div class="player-card bg-deep-navy rounded-xl border border-outline-variant/30 hover:border-outline-variant/60 transition-colors overflow-hidden flex flex-col relative ${cardMedalCls}">
-    ${rank ? `<div class="absolute top-2 left-2 z-10 w-8 h-8 rounded-lg ${badgeMedalCls} font-black flex items-center justify-center text-xs">#${rank}</div>` : ''}
+    ${rank ? `<div class="rank-ribbon ${medal ? 'rank-ribbon-' + medal : ''}"><strong>#${rank}</strong><span>${podiumLabel}</span></div>` : ''}
     <div class="player-portrait h-48 ${medal ? '' : 'bg-surface-container-high'} relative overflow-hidden">
       ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-full h-full object-contain')}
       <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep-navy/90 to-transparent px-4 pt-8 pb-2">
@@ -336,7 +354,7 @@ function renderPlayerCard(p, position) {
       </div>
     </div>
     <div class="p-4 flex flex-col gap-3 flex-1">
-      ${p.role ? `<span class="font-label-caps text-label-caps bg-surface-container-highest text-on-surface-variant px-2 py-1 rounded self-start">${p.role}</span>` : ''}
+      ${p.role ? `<span class="player-role">${p.role}</span>` : ''}
       <div class="player-stat-grid border-t border-outline-variant/10 pt-3">
         ${statCols.map(s => `
         <div class="player-stat-cell text-center">

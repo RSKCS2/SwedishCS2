@@ -15,11 +15,8 @@
 <header class="bg-surface-blue/80 backdrop-blur-xl full-width top-0 sticky z-50 border-b border-outline-variant/20">
   <div class="flex justify-between items-center w-full px-container-padding max-w-[1200px] mx-auto h-16">
     <div class="flex items-center gap-6">
-      <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2">
-        <svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg>
-        SweCS2
-      </a>
-      <nav class="hidden md:flex gap-6 h-full items-center">
+      <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2 site-brand"><svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg><span class="site-brand-copy"><strong>SweCS2</strong><small>SWEDISH CS2 TRACKER</small></span></a>
+      <nav class="site-desktop-nav hidden md:flex gap-6 h-full items-center">
         <a class="nav-link text-swedish-gold font-bold border-b-2 border-swedish-gold pb-1 h-full flex items-center mt-[2px]" href="./" aria-current="page">Live Scores</a>
         <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200 h-full flex items-center" href="history">Results</a>
         <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200 h-full flex items-center" href="teams">Teams</a>
@@ -225,8 +222,8 @@ function renderMatches(live, upcoming) {
           <div class="flex items-center gap-2 text-swedish-gold font-label-caps text-label-caps tracking-widest mb-2">
             <span class="w-2 h-2 rounded-full bg-swedish-gold"></span> SWEDISH COUNTER-STRIKE
           </div>
-          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">The Swedish scene</h1>
-          <p class="text-sm text-on-surface-variant mt-1">Matches, teams and players worth following.</p>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">Swedish Counter-Strike. All in one place.</h1>
+          <p class="text-sm text-on-surface-variant mt-2">Live scores, upcoming fixtures and the teams carrying the Swedish flag.</p>
         </div>
         <div class="flex gap-2">
           <div class="scoreboard-count">
@@ -302,7 +299,7 @@ function renderLiveCard(match) {
         <span class="order-2 font-bold text-xs sm:text-lg text-center sm:text-right break-words leading-tight ${teamNameSizeClass(t1?.name)}${t1swe ? ' text-swedish-gold' : ''}">${t1?.name || 'TBD'}</span>
       </div>
       <div class="flex flex-col items-center justify-center shrink-0 min-w-[76px] sm:min-w-[120px]">
-        <span class="font-label-caps text-label-caps text-swedish-gold mb-1 hidden sm:block">LIVE</span>
+        <span class="font-label-caps text-label-caps text-swedish-gold mb-1 hidden sm:block">MAP SCORE</span>
         <div class="font-match-score text-match-score tracking-wider text-white">${t1Maps} : ${t2Maps}</div>
         <div class="mt-1">${mapDots(match, t1Maps, t2Maps)}</div>
       </div>

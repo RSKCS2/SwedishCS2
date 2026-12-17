@@ -15,11 +15,8 @@
 <nav class="bg-surface-blue/80 backdrop-blur-xl full-width top-0 sticky z-50 border-b border-outline-variant/20">
   <div class="flex justify-between items-center w-full px-container-padding max-w-[1200px] mx-auto h-16">
     <div class="flex items-center gap-8">
-      <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2">
-        <svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg>
-        SweCS2
-      </a>
-      <div class="hidden md:flex gap-6">
+      <a href="./" class="font-headline-lg text-headline-lg font-extrabold text-swedish-gold tracking-tighter flex items-center gap-2 site-brand"><svg width="22" height="22" viewBox="0 0 32 32" class="shrink-0"><rect width="32" height="32" rx="6" fill="#002244"/><rect y="12" width="32" height="8" fill="#E6C200"/><rect x="12" width="8" height="32" fill="#E6C200"/></svg><span class="site-brand-copy"><strong>SweCS2</strong><small>SWEDISH CS2 TRACKER</small></span></a>
+      <div class="site-desktop-nav hidden md:flex gap-6">
         <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="./">Live Scores</a>
         <a class="nav-link text-on-surface-variant font-medium hover:text-swedish-gold transition-colors duration-200" href="history">Results</a>
         <a class="nav-link text-swedish-gold font-bold border-b-2 border-swedish-gold pb-1" href="teams" aria-current="page">Teams</a>
@@ -65,10 +62,21 @@
 
 <div class="flex-grow w-full max-w-[1200px] mx-auto px-container-padding py-stack-md flex flex-col gap-gutter">
   <main class="flex-grow flex flex-col gap-stack-md">
-    <header class="flex justify-between items-end border-b border-outline-variant/20 pb-4">
-      <div>
-        <span class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest block mb-1">Counter-Strike 2</span>
-        <h1 class="font-display-lg text-display-lg text-on-surface">Swedish Teams</h1>
+    <header class="page-hero">
+      <div class="page-hero-copy">
+        <div class="page-hero-eyebrow">Swedish CS2 · Team directory</div>
+        <h1>Teams in the scene.</h1>
+        <p>Follow Swedish squads and international teams with Swedish players. Compare Valve standings, roster depth and recent match form in one place.</p>
+        <div class="page-hero-tags">
+          <span>VALVE REGIONAL STANDINGS</span>
+          <span>ROSTER TRACKING</span>
+          <span>RECENT FORM</span>
+        </div>
+      </div>
+      <div class="page-hero-metrics" aria-label="Team directory overview">
+        <div class="page-hero-metric"><strong id="team-total">—</strong><span>TRACKED TEAMS</span></div>
+        <div class="page-hero-metric"><strong id="team-swedish">—</strong><span>SWEDISH CORE</span></div>
+        <div class="page-hero-metric"><strong id="team-ranked">—</strong><span>VALVE RANKED</span></div>
       </div>
     </header>
 
@@ -174,6 +182,14 @@ function onTeamSearch(q) {
 }
 
 function renderTeams() {
+  const setText = (id, value) => {
+    const node = document.getElementById(id);
+    if (node) node.textContent = value;
+  };
+  setText('team-total', allTeams.length);
+  setText('team-swedish', allTeams.filter(t => sweInfo({ id: t.id })?.isMajority).length);
+  setText('team-ranked', allTeams.filter(t => !!sweValveRankMap[t.id]).length);
+
   const filtered = teamQuery ? allTeams.filter(t => (t.name || '').toLowerCase().includes(teamQuery)) : allTeams;
 
   if (!filtered.length) {
@@ -202,8 +218,10 @@ function renderTeamCard(team) {
   const regionLabel = VALVE_REGION_LABELS[teamRegion].toUpperCase();
 
   const medal = sweRank === 1 ? 'gold' : sweRank === 2 ? 'silver' : sweRank === 3 ? 'bronze' : null;
-  const cardMedalCls  = medal ? `rank-${medal} rank-shine` : '';
-  const badgeMedalCls = medal ? `rank-badge-${medal}` : 'bg-swedish-gold text-deep-navy';
+  const podiumLabel = medal === 'gold' ? 'SCENE LEADER' : medal === 'silver' ? 'RUNNER-UP' : medal === 'bronze' ? 'THIRD PLACE' : 'SWEDISH RANK';
+  const cardMedalCls = medal ? `rank-${medal} rank-shine` : '';
+  const total3m = (team.wins3m || 0) + (team.losses3m || 0);
+  const winRate = total3m ? Math.round((team.wins3m / total3m) * 100) : 0;
 
   // "Recent Matches" shows the last 3 matches played regardless of date,
   // while "Past 3 Months" below only counts matches within that exact
@@ -237,7 +255,7 @@ function renderTeamCard(team) {
          classes not already used elsewhere in the original markup, like
          h-28 or max-h-24, silently do nothing). -->
     <div class="relative z-10 h-20 flex items-center justify-center">
-      ${sweRank ? `<div class="absolute top-2 left-2 w-9 h-9 rounded-lg ${badgeMedalCls} font-black flex items-center justify-center text-sm">#${sweRank}</div>` : ''}
+      ${sweRank ? `<div class="rank-ribbon ${medal ? 'rank-ribbon-' + medal : ''}"><strong>#${sweRank}</strong><span>${podiumLabel}</span></div>` : ''}
       ${teamLogo({ image_url: team.logo, name: team.name }, 'max-h-full max-w-full object-contain')}
     </div>
 
@@ -257,9 +275,15 @@ function renderTeamCard(team) {
     <div class="team-recent-panel bg-gradient-to-b from-surface-container-highest/50 via-surface-container-highest/25 to-transparent rounded-lg p-3 z-10 mt-2 border border-outline-variant/10">
       <span class="font-label-caps text-label-caps text-on-surface-variant block mb-2">Recent Matches</span>
       <div class="flex flex-col gap-2">${recentHtml}</div>
-      <div class="mt-3 pt-3 border-t border-outline-variant/10 flex justify-between items-center">
-        <span class="font-label-caps text-label-caps text-on-surface-variant uppercase">Past 3 Months</span>
-        <span class="font-bold text-sm text-on-surface">${team.wins3m}W - ${team.losses3m}L</span>
+      <div class="team-form-summary">
+        <div class="team-form-record">
+          <span>Last 3 months</span>
+          <strong>${team.wins3m}W – ${team.losses3m}L</strong>
+        </div>
+        <div class="team-form-rate">
+          <div><span>Win rate</span><strong>${total3m ? winRate + '%' : '—'}</strong></div>
+          <div class="team-form-track"><span style="width:${winRate}%"></span></div>
+        </div>
       </div>
     </div>
   </article>`;
