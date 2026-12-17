@@ -393,7 +393,7 @@ function renderCard(match) {
   const timeStr = new Date(match.begin_at).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
   return `
-  <div class="match-card ${accentBorder} bg-deep-navy rounded-xl border-2 overflow-hidden flex flex-col relative transition-colors">
+  <div class="result-card match-card ${accentBorder} bg-deep-navy rounded-xl border-2 overflow-hidden flex flex-col relative transition-colors">
     <div class="flex items-center justify-between px-4 pt-3 md:hidden">
       <span class="font-label-caps text-label-caps text-on-surface-variant">${timeStr}</span>
       ${resultBadge}

@@ -728,6 +728,8 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
       kd_ratio:    a.maps ? +(a.kills / Math.max(a.deaths, 1)).toFixed(2) : 0,
       adr:         a.adrCount ? Math.round(a.adrSum / a.adrCount) : 0,
       maps_played: a.maps,
+      kills:       a.kills,
+      deaths:      a.deaths,
       hs_pct:      a.kills ? Math.round((a.headshots / a.kills) * 100) : null,
       multikills:  a.multikills || null,
       first_kills: a.firstKills || null,

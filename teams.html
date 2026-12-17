@@ -212,7 +212,7 @@ function renderTeamCard(team) {
   // makes that difference visible instead of looking like a mismatch.
   const recentHtml = recent.length
     ? recent.map(m => `
-      <div class="flex justify-between items-center gap-2 text-sm">
+      <div class="team-recent-row flex justify-between items-center gap-2 text-sm">
         <div class="flex-1 min-w-0">
           <div class="text-on-surface truncate">vs ${m.oppName}</div>
           <div class="font-label-caps text-label-caps text-on-surface-variant/60">${new Date(m.date).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' })}</div>
@@ -227,7 +227,7 @@ function renderTeamCard(team) {
     : '';
 
   return `
-  <article class="bg-deep-navy border border-outline-variant/20 rounded-xl p-4 flex flex-col gap-4 glow-card transition-all duration-300 relative overflow-hidden group ${cardMedalCls}">
+  <article class="team-card bg-deep-navy border border-outline-variant/20 rounded-xl p-4 flex flex-col gap-4 glow-card transition-all duration-300 relative overflow-hidden group ${cardMedalCls}">
     <div class="absolute inset-0 bg-gradient-to-br from-swedish-gold/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
 
     <!-- Logo hero: no backdrop box, no outline glow — the logo just sits
@@ -254,7 +254,7 @@ function renderTeamCard(team) {
         ${worldRank ? `<span class="font-label-caps text-label-caps text-on-surface-variant bg-surface-container-highest/40 px-1.5 py-0.5 rounded">WORLD #${worldRank}</span>` : ''}
       </div>
     </div>
-    <div class="bg-gradient-to-b from-surface-container-highest/50 via-surface-container-highest/25 to-transparent rounded-lg p-3 z-10 mt-2 border border-outline-variant/10">
+    <div class="team-recent-panel bg-gradient-to-b from-surface-container-highest/50 via-surface-container-highest/25 to-transparent rounded-lg p-3 z-10 mt-2 border border-outline-variant/10">
       <span class="font-label-caps text-label-caps text-on-surface-variant block mb-2">Recent Matches</span>
       <div class="flex flex-col gap-2">${recentHtml}</div>
       <div class="mt-3 pt-3 border-t border-outline-variant/10 flex justify-between items-center">

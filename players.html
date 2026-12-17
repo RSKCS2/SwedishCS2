@@ -314,6 +314,8 @@ function renderPlayerCard(p, position) {
   const statCols = [
     { label: 'K/D', value: kd },
     { label: 'ADR', value: adr },
+    ...(stats.kills != null ? [{ label: 'Kills', value: stats.kills }] : []),
+    ...(stats.deaths != null ? [{ label: 'Deaths', value: stats.deaths }] : []),
     { label: 'Maps', value: maps },
   ];
   if (stats.hs_pct != null) statCols.push({ label: 'HS%', value: stats.hs_pct + '%' });
@@ -324,9 +326,9 @@ function renderPlayerCard(p, position) {
   const badgeMedalCls = medal ? `rank-badge-${medal}` : 'bg-swedish-gold text-deep-navy';
 
   return `
-  <div class="bg-deep-navy rounded-xl border border-outline-variant/30 hover:border-outline-variant/60 transition-colors overflow-hidden flex flex-col relative ${cardMedalCls}">
+  <div class="player-card bg-deep-navy rounded-xl border border-outline-variant/30 hover:border-outline-variant/60 transition-colors overflow-hidden flex flex-col relative ${cardMedalCls}">
     ${rank ? `<div class="absolute top-2 left-2 z-10 w-8 h-8 rounded-lg ${badgeMedalCls} font-black flex items-center justify-center text-xs">#${rank}</div>` : ''}
-    <div class="h-48 ${medal ? '' : 'bg-surface-container-high'} relative overflow-hidden">
+    <div class="player-portrait h-48 ${medal ? '' : 'bg-surface-container-high'} relative overflow-hidden">
       ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-full h-full object-contain')}
       <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep-navy/90 to-transparent px-4 pt-8 pb-2">
         <h3 class="player-meta-badge font-body-md text-body-md text-on-surface font-bold m-0 truncate">${p.name || '?'}</h3>
@@ -335,11 +337,11 @@ function renderPlayerCard(p, position) {
     </div>
     <div class="p-4 flex flex-col gap-3 flex-1">
       ${p.role ? `<span class="font-label-caps text-label-caps bg-surface-container-highest text-on-surface-variant px-2 py-1 rounded self-start">${p.role}</span>` : ''}
-      <div class="grid gap-2 text-center border-t border-outline-variant/10 pt-3" style="grid-template-columns: repeat(${statCols.length}, minmax(0, 1fr));">
+      <div class="player-stat-grid border-t border-outline-variant/10 pt-3">
         ${statCols.map(s => `
-        <div>
-          <div class="font-bold text-sm text-on-surface">${s.value}</div>
-          <div class="font-label-caps text-label-caps text-on-surface-variant">${s.label}</div>
+        <div class="player-stat-cell text-center">
+          <div class="player-stat-value">${s.value}</div>
+          <div class="player-stat-label">${s.label}</div>
         </div>`).join('')}
       </div>
     </div>

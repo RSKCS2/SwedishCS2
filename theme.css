@@ -134,3 +134,262 @@ body {
 .cursor-help {
   cursor: help;
 }
+
+
+/* ── SweCS2 scoreboard refresh ────────────────────────────────────────────
+   A compact, data-first esports layout inspired by the clarity of match
+   portals. It keeps SweCS2's navy/gold identity and existing data sources. */
+:root {
+  color-scheme: dark;
+  --swe-page: #0c1117;
+  --swe-panel: #151d26;
+  --swe-panel-raised: #1b2530;
+  --swe-line: #2a3743;
+  --swe-muted: #93a1ad;
+  --swe-gold: #e6c200;
+  --swe-green: #63c58a;
+}
+html { background: var(--swe-page); }
+body {
+  background-color: var(--swe-page);
+  background-image:
+    radial-gradient(ellipse at 50% -18%, rgba(32, 54, 72, .46), transparent 58%),
+    linear-gradient(180deg, #0d141b 0%, #0c1117 42%, #0b1015 100%);
+  color: #e7edf2;
+}
+body > header,
+body > nav {
+  background: rgba(12, 17, 23, .96) !important;
+  border-color: rgba(130, 151, 168, .18) !important;
+  backdrop-filter: blur(16px);
+}
+.nav-link {
+  font-size: .84rem;
+  letter-spacing: .015em;
+  text-decoration: none;
+  transition: color .16s ease, border-color .16s ease;
+}
+.nav-link[aria-current="page"] {
+  color: var(--swe-gold) !important;
+  border-bottom-color: var(--swe-gold) !important;
+}
+#mobile-menu {
+  background: rgba(12, 17, 23, .98) !important;
+  border-color: var(--swe-line) !important;
+}
+body > footer {
+  background: #10171e !important;
+  border-color: var(--swe-line) !important;
+}
+h1, h2, h3, h4 { text-wrap: pretty; }
+input, select {
+  background-color: #101821 !important;
+  border-color: var(--swe-line) !important;
+}
+input:focus, select:focus, button:focus-visible, a:focus-visible {
+  outline: 2px solid rgba(230, 194, 0, .8);
+  outline-offset: 2px;
+}
+#content { min-width: 0; }
+#content > section { min-width: 0; }
+#content > section > h3 {
+  color: #c8d2dc;
+  border-bottom: 1px solid var(--swe-line);
+  padding-bottom: .65rem;
+  margin-bottom: .15rem;
+}
+
+/* Live and scheduled scoreboards */
+.live-match-card,
+.upcoming-match-card,
+.result-card {
+  background: linear-gradient(110deg, #18222c 0%, #131b23 100%) !important;
+  border: 1px solid var(--swe-line) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  transition: border-color .16s ease, background .16s ease, transform .16s ease;
+}
+.live-match-card {
+  border-left: 3px solid var(--swe-gold) !important;
+  border-top-color: rgba(230, 194, 0, .42) !important;
+  border-right-color: rgba(230, 194, 0, .25) !important;
+}
+.live-match-card > div:first-child,
+.upcoming-match-card > div:first-child,
+.result-card > div:nth-child(2) {
+  min-height: 82px;
+}
+.live-match-card > div:last-child,
+.upcoming-match-card > div:last-child,
+.result-card > div:last-child {
+  background: rgba(5, 10, 15, .34) !important;
+  border-top: 1px solid rgba(130, 151, 168, .13) !important;
+}
+.upcoming-match-card { border-left: 3px solid #53697c !important; }
+.live-match-card:hover,
+.upcoming-match-card:hover,
+.result-card:hover {
+  border-color: rgba(230, 194, 0, .58) !important;
+  background: linear-gradient(110deg, #1b2935 0%, #151f28 100%) !important;
+  transform: translateY(-1px);
+}
+.match-card {
+  border-width: 1px !important;
+  border-left-width: 3px !important;
+  border-radius: 10px !important;
+  background: linear-gradient(110deg, #18222c 0%, #131b23 100%) !important;
+  box-shadow: none !important;
+}
+.match-card:hover {
+  border-color: rgba(230, 194, 0, .58) !important;
+  box-shadow: none !important;
+}
+.match-card > div:last-child {
+  background: rgba(5, 10, 15, .34) !important;
+}
+
+/* Team overview cards: compact rankings, squad and recent-form blocks. */
+.team-card {
+  background: linear-gradient(145deg, #18222c 0%, #121a22 100%) !important;
+  border: 1px solid var(--swe-line) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  transition: border-color .16s ease, transform .16s ease;
+}
+.team-card:hover {
+  border-color: rgba(230, 194, 0, .55) !important;
+  box-shadow: none !important;
+  transform: translateY(-2px);
+}
+.team-card .team-recent-panel {
+  background: #101821 !important;
+  border: 1px solid rgba(130, 151, 168, .14) !important;
+  border-radius: 9px;
+}
+.team-card .team-recent-row {
+  padding: .25rem 0;
+  border-bottom: 1px solid rgba(130, 151, 168, .09);
+}
+.team-card .team-recent-row:last-child { border-bottom: 0; }
+
+/* Player leaderboard cards. Advanced columns only appear when the existing
+   GRID-backed dataset actually contains those values. */
+.player-card {
+  background: linear-gradient(145deg, #18222c 0%, #121a22 100%) !important;
+  border: 1px solid var(--swe-line) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  transition: border-color .16s ease, transform .16s ease;
+}
+.player-card:hover {
+  border-color: rgba(230, 194, 0, .55) !important;
+  transform: translateY(-2px);
+}
+.player-card .player-portrait {
+  height: 142px !important;
+  background: linear-gradient(135deg, #1b2a37, #111820) !important;
+}
+.player-card .player-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.player-card .player-stat-cell {
+  min-width: 0;
+  padding: 8px 3px;
+  border: 1px solid rgba(130, 151, 168, .14);
+  border-radius: 7px;
+  background: rgba(8, 14, 20, .34);
+}
+.player-card .player-stat-value {
+  color: #f0f4f7;
+  font-size: .92rem;
+  line-height: 1.15;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.player-card .player-stat-label {
+  margin-top: 4px;
+  color: var(--swe-muted);
+  font-size: .58rem;
+  line-height: 1;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.player-card .player-meta-badge { text-shadow: 0 1px 4px #000; }
+
+/* Filters and summary numbers look like compact match-portal controls. */
+.period-tab {
+  border-radius: 6px !important;
+  background: #101821;
+  font-size: .68rem !important;
+  letter-spacing: .05em;
+}
+.period-tab[aria-pressed="true"] {
+  background: rgba(230, 194, 0, .13) !important;
+  border-color: rgba(230, 194, 0, .72) !important;
+  color: #f0d95c !important;
+}
+#stats-section > div > div {
+  background: #151e27 !important;
+  border: 1px solid var(--swe-line) !important;
+  border-radius: 9px !important;
+}
+#sidebar-players,
+#sidebar-news {
+  color: #c4ced7;
+}
+#sidebar-players a,
+#sidebar-news a {
+  transition: color .15s ease;
+}
+#sidebar-players a:hover,
+#sidebar-news a:hover { color: var(--swe-gold); }
+
+@media (max-width: 639px) {
+  .live-match-card > div:first-child,
+  .upcoming-match-card > div:first-child { min-height: 74px; }
+  .player-card .player-portrait { height: 124px !important; }
+  .player-card .player-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-match-card, .upcoming-match-card, .result-card, .team-card, .player-card {
+    transition: none;
+    transform: none;
+  }
+}
+
+
+.scoreboard-hero {
+  background:
+    linear-gradient(105deg, rgba(28, 48, 64, .88), rgba(17, 26, 35, .9) 54%, rgba(19, 27, 35, .95)),
+    #151e27;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+}
+.scoreboard-count {
+  min-width: 82px;
+  padding: 9px 12px;
+  border: 1px solid rgba(130, 151, 168, .18);
+  border-radius: 8px;
+  background: rgba(5, 10, 15, .28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.scoreboard-count strong {
+  color: #f0f4f7;
+  font-size: 1.3rem;
+  line-height: 1.1;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+.scoreboard-count span {
+  margin-top: 5px;
+  color: var(--swe-muted);
+  font-size: .58rem;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: .1em;
+}
