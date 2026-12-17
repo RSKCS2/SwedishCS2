@@ -169,6 +169,21 @@ function cacheGet(key, maxAgeMs) {
 // (/csgo/matches/past, /csgo/player-stats) already have GRID blended in
 // server-side by the scheduled job, so they must not be gated by this flag.
 let _pandaScoreUnavailable = false;
+let _pandaScoreUnavailableUntil = 0;
+const PANDA_BACKEND_COOLDOWN_MS = 60 * 1000;
+
+function isPandaScoreUnavailable() {
+  if (_pandaScoreUnavailable && Date.now() >= _pandaScoreUnavailableUntil) {
+    _pandaScoreUnavailable = false;
+    _pandaScoreUnavailableUntil = 0;
+  }
+  return _pandaScoreUnavailable;
+}
+
+function markPandaScoreUnavailable() {
+  _pandaScoreUnavailable = true;
+  _pandaScoreUnavailableUntil = Date.now() + PANDA_BACKEND_COOLDOWN_MS;
+}
 
 // ── PANDASCORE REST ───────────────────────────────────────────────────────
 // bypassGuard: set true for Worker routes that are KV-backed and never call
@@ -176,26 +191,36 @@ let _pandaScoreUnavailable = false;
 // Those routes always return 200, so calling them while _pandaScoreUnavailable
 // is true is safe and should not be blocked by an unrelated outage.
 async function pandaFetch(path, { bypassGuard = false } = {}) {
-  if (_pandaScoreUnavailable && !bypassGuard) {
-    throw new Error('PandaScore unavailable (previous failure)');
+  if (isPandaScoreUnavailable() && !bypassGuard) {
+    throw new Error('PandaScore backend is in a short outage cooldown');
   }
   const session = await getSessionToken();
-  let res = await fetchWithTimeout(WORKER_URL + path, { headers: { 'X-Session-Token': session } });
-  if (res.status === 401) {
-    const fresh = await getSessionToken(true);
-    res = await fetchWithTimeout(WORKER_URL + path, { headers: { 'X-Session-Token': fresh } });
+  let res;
+  try {
+    res = await fetchWithTimeout(WORKER_URL + path, { headers: { 'X-Session-Token': session } });
+    if (res.status === 401) {
+      const fresh = await getSessionToken(true);
+      res = await fetchWithTimeout(WORKER_URL + path, { headers: { 'X-Session-Token': fresh } });
+    }
+  } catch (e) {
+    if (!bypassGuard) markPandaScoreUnavailable();
+    throw e;
   }
   // The Worker may transparently fall back to GRID. Only mark PandaScore
   // unavailable when the Worker itself cannot satisfy the request.
   if (res.status === 429 || res.status >= 500) {
-    _pandaScoreUnavailable = true;
+    markPandaScoreUnavailable();
     throw new Error(`Data backend unavailable (HTTP ${res.status})`);
   }
   if (res.status === 401 || res.status === 403) {
-    _pandaScoreUnavailable = true;
+    markPandaScoreUnavailable();
     throw new Error(`Data backend authorization failed (HTTP ${res.status})`);
   }
   if (!res.ok) throw Object.assign(new Error('PandaScore error'), { status: res.status });
+  if (!bypassGuard) {
+    _pandaScoreUnavailable = false;
+    _pandaScoreUnavailableUntil = 0;
+  }
   return res.json();
 }
 
@@ -304,7 +329,8 @@ function getSwedishTeamIds() {
 // ── TEAM NATIONALITY with failure cache ────────────────────────────────────
 const _teamCountryCacheKey = 'swe_team_country_v1';
 let _teamCountryCache = null;
-let _teamCountryFailures = new Set();
+const TEAM_COUNTRY_FAILURE_TTL_MS = 5 * 60 * 1000;
+let _teamCountryFailures = new Map();
 
 function _getTeamCountryCache() {
   if (_teamCountryCache) return _teamCountryCache;
@@ -387,13 +413,14 @@ function teamValveRegion(teamId) {
 }
 
 async function ensureTeamCountries(teamIds) {
-  if (_pandaScoreUnavailable) {
-    console.warn('[SWE] Skipping team country fetches – PandaScore unavailable');
+  if (isPandaScoreUnavailable()) {
+    console.warn('[SWE] Skipping team country fetches during the short PandaScore cooldown');
     return _getTeamCountryCache();
   }
   const cache = _getTeamCountryCache();
+  const now = Date.now();
   const missing = [...new Set(teamIds)]
-    .filter(id => id && !(id in cache) && !_teamCountryFailures.has(id));
+    .filter(id => id && !(id in cache) && (!_teamCountryFailures.has(id) || now >= _teamCountryFailures.get(id)));
 
   if (!missing.length) return cache;
 
@@ -413,11 +440,12 @@ async function ensureTeamCountries(teamIds) {
         const nameHint = nameById[id] ? `?name=${encodeURIComponent(nameById[id])}` : '';
         const team = await pandaFetch(`/csgo/teams/${id}${nameHint}`);
         cache[id] = classifyTeamCountry(team?.players);
+        _teamCountryFailures.delete(id);
         dirty = true;
       } catch(e) {
-        _teamCountryFailures.add(id);
+        _teamCountryFailures.set(id, Date.now() + TEAM_COUNTRY_FAILURE_TTL_MS);
         // Only log if not an auth failure (already logged globally)
-        if (!_pandaScoreUnavailable) {
+        if (!isPandaScoreUnavailable()) {
           console.warn('[SWE] Could not fetch roster for team', id, e);
         }
       }
