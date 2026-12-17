@@ -268,7 +268,7 @@ async function ensureSwedishData() {
   const freshTeams = {};
   const freshPlayers = [];
   try {
-    const snapshot = await pandaFetch('/csgo/players?all=1');
+    const snapshot = await pandaFetch('/csgo/players?all=1', { bypassGuard: true });
     if (!snapshot || !Array.isArray(snapshot.players)) {
       throw new Error('Bundled player endpoint returned an invalid response');
     }
@@ -408,10 +408,8 @@ function teamValveRegion(teamId) {
 }
 
 async function ensureTeamCountries(teamIds) {
-  if (isPandaScoreUnavailable()) {
-    console.warn('[SWE] Skipping team country fetches during the short PandaScore cooldown');
-    return _getTeamCountryCache();
-  }
+  // This route only reads pre-fetched KV rosters; it is safe during a
+  // PandaScore upstream outage and must not be gated by the upstream circuit.
   const cache = _getTeamCountryCache();
   const now = Date.now();
   const missing = [...new Set(teamIds)]
@@ -424,7 +422,7 @@ async function ensureTeamCountries(teamIds) {
   for (let i = 0; i < missing.length; i += MAX_BATCH) {
     const batch = missing.slice(i, i + MAX_BATCH);
     try {
-      const rosters = await pandaFetch(`/csgo/teams?ids=${batch.join(',')}`);
+      const rosters = await pandaFetch(`/csgo/teams?ids=${batch.join(',')}`, { bypassGuard: true });
       if (!rosters || typeof rosters !== 'object') throw new Error('Bundled team endpoint returned an invalid response');
       batch.forEach(id => {
         const team = rosters[id];
