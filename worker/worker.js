@@ -2927,6 +2927,18 @@ async function handleScheduled(env, scheduledTime) {
   console.log('Scheduled handler completed');
 }
 
+// Keep KV reads below the six simultaneously-open connection limit.
+// The overall bundle routes stay under the 1,000 internal subrequest ceiling.
+async function mapWithConcurrency(items, concurrency, mapper) {
+  const output = new Array(items.length);
+  for (let offset = 0; offset < items.length; offset += concurrency) {
+    const batch = items.slice(offset, offset + concurrency);
+    const values = await Promise.all(batch.map(mapper));
+    for (let i = 0; i < values.length; i++) output[offset + i] = values[i];
+  }
+  return output;
+}
+
 // Join already-serialized KV array buckets into one JSON array. This keeps
 // browser page loads to one Worker invocation for large cached datasets.
 function combineArrayJsonChunks(chunks, label) {
@@ -3156,14 +3168,14 @@ async function handleFetch(request, env) {
         .map(edge => String(edge?.node?.id || ''))
         .filter(id => /^[\w-]{1,64}$/.test(id)))];
       const gridStates = {};
-      const stateEntries = await Promise.all(seriesIds.map(async id => {
+      const stateEntries = await mapWithConcurrency(seriesIds, 6, async id => {
         try {
           const raw = await env.MATCH_DATA.get(GRID_STATE + id);
           return raw ? [id, JSON.parse(raw)] : null;
         } catch (_) {
           return null;
         }
-      }));
+      });
       for (const entry of stateEntries) if (entry) gridStates[entry[0]] = entry[1];
       return jsonResponse(JSON.stringify({
         running: Array.isArray(running) ? running : [],
@@ -3179,7 +3191,7 @@ async function handleFetch(request, env) {
       const ids = [...new Set((url.searchParams.get('ids') || '').split(',')
         .map(id => id.trim()).filter(id => /^\d{1,20}$/.test(id)))].slice(0, 100);
       const rosters = {};
-      await Promise.all(ids.map(async id => {
+      await mapWithConcurrency(ids, 6, async id => {
         let raw = null;
         try { raw = await env.MATCH_DATA.get(`team_roster_${id}`); } catch (_) {}
         if (!raw) {
@@ -3188,7 +3200,7 @@ async function handleFetch(request, env) {
         if (raw) {
           try { rosters[id] = JSON.parse(raw); } catch (_) {}
         }
-      }));
+      });
       return jsonResponse(JSON.stringify(rosters), origin, 'public, max-age=60');
     }
 
@@ -3197,8 +3209,8 @@ async function handleFetch(request, env) {
       const state = await readJson(env, KV_PLAYERS_STATE, null);
       const pageCount = Math.max(1, Math.min(20,
         state?.complete ? Number(state.pages || 1) : Number(state?.page || 2) - 1));
-      const rawPages = await Promise.all(Array.from({ length: pageCount }, (_, i) =>
-        env.MATCH_DATA.get(PLAYERS_P + (i + 1)).catch(() => null)));
+      const rawPages = await mapWithConcurrency(Array.from({ length: pageCount }, (_, i) => PLAYERS_P + (i + 1)), 6,
+        key => env.MATCH_DATA.get(key).catch(() => null));
       const players = combineArrayJsonChunks(rawPages, 'player');
       return jsonResponse(
         `{"complete":${!!state?.complete},"pages":${pageCount},"players":${players}}`,
@@ -3240,7 +3252,7 @@ async function handleFetch(request, env) {
     if (path.includes('/matches/past') && url.searchParams.get('all') === '1') {
       const weeks = await readJson(env, KV_HIST_WEEKS, []);
       const keys = (Array.isArray(weeks) ? weeks : []).slice(0, 500).map(wk => HIST_W + wk);
-      const chunks = await Promise.all(keys.map(key => env.MATCH_DATA.get(key).catch(() => null)));
+      const chunks = await mapWithConcurrency(keys, 6, key => env.MATCH_DATA.get(key).catch(() => null));
       return jsonResponse(combineArrayJsonChunks(chunks, 'history'), origin, 'public, max-age=60');
     }
     // /csgo/matches/past -> one week per page (legacy-compatible)
@@ -3249,7 +3261,7 @@ async function handleFetch(request, env) {
     if (path.includes('/player-stats') && url.searchParams.get('all') === '1') {
       const weeks = await readJson(env, KV_STATS_WEEKS, []);
       const keys = (Array.isArray(weeks) ? weeks : []).slice(0, 32).map(wk => STATS_W + wk);
-      const chunks = await Promise.all(keys.map(key => env.MATCH_DATA.get(key).catch(() => null)));
+      const chunks = await mapWithConcurrency(keys, 6, key => env.MATCH_DATA.get(key).catch(() => null));
       return jsonResponse(combineArrayJsonChunks(chunks, 'player stats'), origin, 'public, max-age=60');
     }
     // /csgo/player-stats -> one week per page (legacy-compatible)
