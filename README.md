@@ -22,11 +22,13 @@ A try at an all in one place for following Swedish Counter-Strike 2 in Esports.
 ├── history.html         # Results / match history
 ├── teams.html            # Team rankings
 ├── players.html          # Player stats
-├── shared.js             # shared data + rendering logic
-├── theme.css              # hand-written rules on top of Tailwind
+├── shared.js             # shared data access, browser cache + rendering helpers
+├── theme.css              # shared visual system
 ├── tailwind-config.js     # design tokens (colors, spacing, type scale)
 ├── tailwind-built.css     # purged Tailwind build used by some pages
-└── worker/                # Cloudflare Worker backend (API + scheduled data pipeline)
+└── worker/
+    ├── worker.js          # Cloudflare Worker API + scheduled data pipeline
+    └── README.md          # bindings, secrets, cron and API page contracts
 ```
 
 ## Data sources
@@ -35,6 +37,28 @@ A try at an all in one place for following Swedish Counter-Strike 2 in Esports.
 - [GRID](https://grid.gg/) — fallback source and supplemental per-map stats
 - [Valve's Regional Standings](https://github.com/ValveSoftware/counter-strike_regional_standings) — official regional/world rank data
 - [Fragbite](https://fragbite.se/) — CS news via RSS
+
+
+## Data pipeline
+
+The browser talks only to the Cloudflare Worker. Visitor requests read cached KV data; provider calls happen in scheduled Worker jobs so one page view does not create a burst of PandaScore or GRID requests.
+
+- **PandaScore** is the preferred source for match schedules, finished matches and player/team metadata.
+- **GRID** is the fallback for supported match/history/player data and enriches live match state and per-map stats.
+- **Valve Regional Standings** remain the official ranking source.
+- **Fragbite RSS** is fetched by the scheduled Worker and served from KV.
+
+The Worker source is versioned in `worker/worker.js`. It is designed to work with the existing Cloudflare Worker binding/secrets; see [worker setup and API contracts](worker/README.md) before deploying a replacement. Keep the existing Worker name, KV namespace, secrets and `WORKER_URL` in `shared.js` aligned.
+
+### Important paging contract
+
+The Worker uses small storage shards to stay within the Cloudflare Workers free-tier CPU and KV limits:
+
+- `/csgo/players?page=N`: 100 players per page.
+- `/csgo/matches/past?page=N`: one calendar week per page.
+- `/csgo/player-stats?page=N`: one calendar week per page.
+
+For history and stats, a week can contain fewer than 100 rows. Clients must continue until an **empty** page is returned; page length is not an end-of-data signal.
 
 ## Contributing
 
