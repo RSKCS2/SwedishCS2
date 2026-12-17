@@ -1013,7 +1013,8 @@ function saveSwedishTeamMetadata(players, env) {
 
 async function getCachedSwedishTeamNames(env) {
   try {
-    return JSON.parse(await env.MATCH_DATA.get(KV_SWEDISH_TEAM_NAMES) || '[]');  } catch (_) {
+    return JSON.parse(await env.MATCH_DATA.get(KV_SWEDISH_TEAM_NAMES) || '[]');
+  } catch (_) {
     return [];
   }
 }
@@ -2023,7 +2024,8 @@ function compactMatch(m) {
       position: g.position ?? null,
       map: g.map ? { name: g.map.name } : null,
       winner: g.winner ? { id: g.winner.id } : null,
-    })),    tournament: m.tournament
+    })),
+    tournament: m.tournament
       ? { name: m.tournament.name, tier: m.tournament.tier || null, prizepool: m.tournament.prizepool || null }
       : null,
     league: m.league ? { name: m.league.name } : null,
