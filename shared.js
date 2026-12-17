@@ -745,8 +745,14 @@ async function ensurePlayerGameStats() {
       }
       // Replace the previous snapshot only after the Worker confirms the walk
       // ended with an empty page. The Worker uses one calendar week per page.
-      rows = mergePlayerStatRows([], fetched);
-      if (rows.length) cacheSet(STATS_KEY, rows);
+      if (fetched.length) {
+        rows = mergePlayerStatRows([], fetched);
+        cacheSet(STATS_KEY, rows);
+      } else {
+        // A newly bootstrapped Worker may not have processed any games yet.
+        // Do not replace an older useful stat snapshot with an empty response.
+        rows = staleRows;
+      }
       localStorage.setItem(STATS_FETCH_KEY, Date.now().toString());
     } catch(e) {
       console.warn('[SWE] Failed to complete player-stat refresh; retaining last-known-good data:', e);
