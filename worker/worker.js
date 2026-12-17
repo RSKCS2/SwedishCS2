@@ -2127,13 +2127,13 @@ async function refreshPlayersPage(env) {
       src = 'grid';
       gridAfter = null;
     } else {
-      return; // transient PandaScore failure on a later page: retry next tick
+      throw new Error(`PandaScore player page ${page} failed; preserving cached player data for retry`);
     }
   }
   if (src === 'grid') {
-    if (!env.GRID_TOKEN) return;
+    if (!env.GRID_TOKEN) throw new Error('GRID_TOKEN is missing; Swedish player bootstrap cannot continue');
     const g = await gridPlayersChunk(env, gridAfter);
-    if (!g) return;
+    if (!g) throw new Error('GRID player bootstrap returned no page; keeping the current cursor for retry');
     compact = g.players;
     gridAfter = g.cursor;
     last = !g.hasNext;
