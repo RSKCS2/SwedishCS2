@@ -218,7 +218,26 @@ async function fetchMatches() {
 }
 
 function renderMatches(live, upcoming) {
-  let html = '';
+  let html = `
+    <section class="scoreboard-hero rounded-xl border border-outline-variant/20 px-4 py-4 sm:px-5 sm:py-5 mb-2">
+      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2 text-swedish-gold font-label-caps text-label-caps tracking-widest mb-2">
+            <span class="w-2 h-2 rounded-full bg-swedish-gold"></span> SWEDISH COUNTER-STRIKE
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-on-surface">The Swedish scene</h1>
+          <p class="text-sm text-on-surface-variant mt-1">Matches, teams and players worth following.</p>
+        </div>
+        <div class="flex gap-2">
+          <div class="scoreboard-count">
+            <strong>${live.length}</strong><span>LIVE NOW</span>
+          </div>
+          <div class="scoreboard-count">
+            <strong>${upcoming.length}</strong><span>UPCOMING</span>
+          </div>
+        </div>
+      </div>
+    </section>`;
   if (!live.length && !upcoming.length) {
     html = `
       <div class="flex flex-col items-center justify-center py-24 text-center gap-3">
@@ -275,7 +294,7 @@ function renderLiveCard(match) {
   const bo = match.number_of_games ? 'BO' + match.number_of_games : '';
 
   return `
-  <article class="bg-gradient-to-r from-deep-navy to-surface-container rounded-xl overflow-hidden border border-swedish-gold glow-active relative">
+  <article class="live-match-card bg-gradient-to-r from-deep-navy to-surface-container rounded-xl overflow-hidden border border-swedish-gold glow-active relative">
     <div class="p-3 sm:p-4 flex items-center justify-between gap-2 relative">
       <div class="flex-1 flex flex-col sm:flex-row justify-center sm:justify-end items-center gap-1 sm:gap-3 min-w-0">
         ${sweCountBadge(t1, 'hidden sm:inline-flex sm:order-1')}
@@ -315,7 +334,7 @@ function renderUpcomingCard(match) {
   const tBadge = tournamentBadge(match);
 
   return `
-  <article class="bg-deep-navy rounded-xl overflow-hidden border border-outline-variant/30 hover:bg-primary-container transition-colors">
+  <article class="upcoming-match-card bg-deep-navy rounded-xl overflow-hidden border border-outline-variant/30 hover:bg-primary-container transition-colors">
     <div class="p-3 sm:p-4 flex items-center justify-between gap-2">
       <div class="flex-1 flex flex-col sm:flex-row justify-center sm:justify-end items-center gap-1 sm:gap-3 min-w-0">
         ${sweCountBadge(t1, 'hidden sm:inline-flex sm:order-1')}
