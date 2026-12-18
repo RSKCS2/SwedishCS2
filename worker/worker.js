@@ -780,6 +780,41 @@ function normName(name) {
   return (name || '').toLowerCase().replace(/esports?|gaming|team\s|\.|\s/g, '').trim();
 }
 
+function normMapName(name) {
+  return String(name || '').toLowerCase()
+    .replace(/^de[_ -]?/, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function findGridGameForMeta(seriesGames, meta) {
+  const games = Array.isArray(seriesGames) ? seriesGames : [];
+  if (!games.length) return null;
+
+  const mapKey = normMapName(meta?.mapName);
+  if (mapKey) {
+    const byMap = games.find(game => normMapName(game?.map?.name) === mapKey);
+    if (byMap) return byMap;
+  }
+
+  const sequence = Number(meta?.sequenceNumber);
+  if (Number.isFinite(sequence)) {
+    const bySequence = games.find(game => Number(game?.sequenceNumber) === sequence);
+    if (bySequence) return bySequence;
+
+    // PandaScore's stored map position can be 1-based while GRID's sequence
+    // can be 0-based (or vice versa). Try both only after map-name matching.
+    const byZeroBased = games.find(game => Number(game?.sequenceNumber) === sequence - 1);
+    if (byZeroBased) return byZeroBased;
+    const byOneBased = games.find(game => Number(game?.sequenceNumber) === sequence + 1);
+    if (byOneBased) return byOneBased;
+
+    const position = sequence - 1;
+    if (Number.isInteger(position) && position >= 0 && position < games.length) return games[position];
+  }
+
+  return games.length === 1 ? games[0] : null;
+}
+
 // Resolve a GRID side only when it uniquely matches one of the match's
 // stored teams. Never silently label an unknown GRID team as meta.t2.
 function matchGridTeamToMeta(gridName, meta) {
@@ -1449,7 +1484,7 @@ function extractFinishedGames(matches) {
         // series, so a 1-based position match is a reasonable substitute
         // for an exact map-name match, and is what GRID's own
         // `sequenceNumber` field represents.
-        sequenceNumber: g.sequence_number ?? (idx + 1),
+        sequenceNumber: g.sequence_number ?? g.position ?? (idx + 1),
         t1: m.opponents?.[0]?.opponent || null,
         t2: m.opponents?.[1]?.opponent || null,
         date: m.begin_at || m.end_at || null,
@@ -1687,10 +1722,9 @@ async function fetchGridPlayerRows(meta, token, env, getSeriesListForDate) {
     // Matching purely on `g.map?.name === meta.mapName` used to be the only
     // strategy, which meant a null/missing mapName could NEVER match a real
     // GRID map name and every such game silently produced zero rows.
-    let game = meta.mapName ? seriesGames.find(g => g.map?.name === meta.mapName) : null;
-    if (!game) game = seriesGames.find(g => g.sequenceNumber === meta.sequenceNumber);
+    const game = findGridGameForMeta(seriesGames, meta);
     if (!game) {
-      console.warn(`[GRID] Series ${seriesId} found for game ${meta.gameId}, but no series-state data for map "${meta.mapName}" / sequence ${meta.sequenceNumber} - likely expired from GRID's live-feed retention window`);
+      console.warn(`[GRID] Series ${seriesId} found for game ${meta.gameId}, but no series-state map match for "${meta.mapName}" / sequence ${meta.sequenceNumber}; available maps: ${seriesGames.map(g => `${g.sequenceNumber}:${g.map?.name || '?'}`).join(', ') || 'none'}`);
       return [];
     }
     // GRID has no single ADR field - PandaScore's is damage dealt divided
@@ -1796,7 +1830,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v4-partial-provider-fallback';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v5-map-and-roster-match';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
@@ -1919,7 +1953,11 @@ async function processStatsQueue(env) {
 
   const sweIds = new Set(await getTeamIds(env));
   const sweNames = new Set((await getCachedSwedishTeamNames(env)).map(normName));
+  const trackedPlayers = await getTrackedSwedishPlayerIdentities(env);
   const isSwe = t => !!t && (sweIds.has(String(t.id)) || sweNames.has(normName(t.name)));
+  const isTrackedSwedishPlayer = row =>
+    (row?.player_id != null && trackedPlayers.ids.has(String(row.player_id))) ||
+    (row?.player_name && trackedPlayers.names.has(normPlayerName(row.player_name)));
   const getSeriesListForDate = env.GRID_TOKEN ? makeGridSeriesCache(env.GRID_TOKEN) : null;
   const rowsByWeek = new Map();
   const gamesPendingPersist = new Map();
@@ -1961,8 +1999,11 @@ async function processStatsQueue(env) {
         String(tid) === String(meta.t1?.id) ? isSwe(meta.t1)
         : String(tid) === String(meta.t2?.id) ? isSwe(meta.t2)
         : sweIds.has(String(tid));
+      // Match against the current Swedish player roster as well as team IDs.
+      // Provider team IDs are not always stable across GRID/PandaScore matches.
       const keep = usableRows
-        .filter(r => r.team_id == null || teamIsSwe(r.team_id))
+        .filter(r => isTrackedSwedishPlayer(r) || (r.team_id == null && (r.player_name || r.player_id != null)))
+        .filter(r => r.team_id == null || teamIsSwe(r.team_id) || isTrackedSwedishPlayer(r))
         .map(r => compactStatsRow({ ...r, game_id: r.game_id ?? meta.gameId, match_id: r.match_id ?? meta.matchId }));
       if (keep.length) {
         if (!rowsByWeek.has(meta.wk)) rowsByWeek.set(meta.wk, []);
@@ -2057,6 +2098,37 @@ function jsonResponse(body, origin, cache = 'no-store', status = 200) {
 async function getTeamIds(env) {
   const ids = await readJson(env, KV_SWEDISH_TEAMS, []);
   return (Array.isArray(ids) ? ids : []).map(String).filter(id => /^\d+$/.test(id));
+}
+
+async function getTrackedSwedishPlayerIdentities(env) {
+  const state = await readJson(env, KV_PLAYERS_STATE, null);
+  const pageCount = Math.max(1, Math.min(20, Number(state?.pages || state?.page || 1)));
+  const pages = await mapWithConcurrency(
+    Array.from({ length: pageCount }, (_, index) => PLAYERS_P + (index + 1)),
+    6,
+    key => env.MATCH_DATA.get(key).catch(() => null)
+  );
+  let players = [];
+  try {
+    players = JSON.parse(combineArrayJsonChunks(pages, 'tracked player'));
+  } catch (err) {
+    console.warn(`[STATS] Could not build tracked Swedish player lookup: ${err.message}`);
+  }
+
+  const ids = new Set();
+  const names = new Set();
+  for (const player of (Array.isArray(players) ? players : [])) {
+    if (player?.id != null) ids.add(String(player.id));
+    const aliases = [
+      player?.name, player?.nickname, player?.slug, player?.full_name,
+      ...(Array.isArray(player?.aliases) ? player.aliases : []),
+    ];
+    for (const alias of aliases) {
+      const key = normPlayerName(alias);
+      if (key) names.add(key);
+    }
+  }
+  return { ids, names };
 }
 
 // PandaScore call that reports failure instead of throwing.
