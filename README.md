@@ -17,17 +17,31 @@ A try at an all in one place for following Swedish Counter-Strike 2 in Esports.
 
 ## Player leaderboard
 
-The player leaderboard uses the last 90 days of available stats. Its score is intentionally simple:
+The player leaderboard uses the last 90 days of available stats:
 
-- 60% K/D and 40% ADR.
+- Within the same team tier, player rating is 60% K/D and 40% ADR.
 - A five-map neutral prior pulls very small samples toward average instead of multiplying the entire score by map count.
 - The scored K/D input is capped at 1.7 so zero-death/outlier rows cannot overwhelm the leaderboard; the displayed K/D remains the actual value.
 - At least three maps are required for an official player rank.
-- Team tier is the primary ranking group. SweCS2 derives five bands from Valve's latest published GLOBAL standings (these are SweCS2 groupings, not official Valve tier labels): ranks 1–5 = Tier 1, 6–10 = Tier 2, 11–20 = Tier 3, 21–30 = Tier 4, and teams outside the top 30 (or free agents) = Tier 5.
-- A player in a higher team tier is always listed ahead of a player in a lower team tier once both meet the 3-map qualification rule. Individual rating decides the order within each tier.
-- The displayed regional/world rank is still shown separately as team context.
+- **Team tier is based on the team's rank in its OWN regional Valve Regional Standings list**, not its global rank. Each tier is one full block the size of that region's allocation for the next Major.
 
-The method is centralized in `shared.js` under `PLAYER_RATING_*` and `PLAYER_TEAM_TIER_BANDS` so the thresholds and weights are easy to review and adjust. The homepage's Top Players list uses the same tier-first ordering.
+### Current Major tier configuration
+
+The active configuration is **FiReMAJOR Buenos Aires 2027**:
+
+| Region | Major places per tier | Tier 1 | Tier 2 | Tier 3 |
+|---|---:|---|---|---|
+| Europe | 20 | #1–20 | #21–40 | #41–60 |
+| Americas | 8 | #1–8 | #9–16 | #17–24 |
+| Asia | 4 | #1–4 | #5–8 | #9–12 |
+
+Formula: `tier = floor((regional VRS rank - 1) / regional Major slots) + 1`.
+
+For example, Alliance was #36 in the December 7, 2026 European VRS list. With 20 European Major places, that makes Alliance **Tier 2**. A Tier 2 player ranks above every qualified Tier 3 or lower player, regardless of raw rating. Within each tier, the player rating decides order.
+
+**When the next Major's regional allocation is confirmed, update `PLAYER_TIER_MAJOR_CONFIG` in `shared.js`** (the `major` label and `regionSlots` values). Team ranks themselves refresh from Valve's latest regional `live/` standings files; the slot counts are the part that changes from Major to Major.
+
+The homepage's Top Players list uses the same regional tier-first ordering and player rating.
 
 ## Project structure
 
