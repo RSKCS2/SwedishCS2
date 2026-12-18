@@ -236,12 +236,11 @@ function onTeamFilter(id) {
   renderPlayers();
 }
 
-function setPeriod(key) {
+function setPeriod(key, button) {
   periodKey = key;
   document.querySelectorAll('#period-tabs .period-tab').forEach(btn => btn.setAttribute('aria-pressed', 'false'));
-  event.target.setAttribute('aria-pressed', 'true');
+  if (button) button.setAttribute('aria-pressed', 'true');
   document.getElementById('custom-date-range').classList.toggle('hidden', key !== 'custom');
-  recomputeTierMap();
   recomputeStats();
   renderPlayers();
 }
@@ -249,7 +248,10 @@ function setPeriod(key) {
 function onCustomDateChange() {
   customStart = document.getElementById('custom-date-start').value;
   customEnd   = document.getElementById('custom-date-end').value;
-  recomputeTierMap();
+  if (customStart && customEnd && customStart > customEnd) {
+    customEnd = customStart;
+    document.getElementById('custom-date-end').value = customEnd;
+  }
   recomputeStats();
   renderPlayers();
 }
@@ -260,18 +262,6 @@ function recomputeStats() {
   playerStatMap = buildPlayerStatProfiles(playerStatRows, start, allPlayers, end);
 }
 
-// Competition weight per team, now sourced from Valve's Regional
-// Standings (see buildValveTierMap in shared.js) instead of match
-// history. Valve's list is a single global snapshot, not scoped to any
-// date range, so this no longer depends on the selected period — it just
-// maps each team currently on the roster to its Valve-rank-derived
-// weight.
-function recomputeTierMap() {
-  teamTierMap = buildValveTierMap(
-    allPlayers.filter(p => p.current_team).map(p => p.current_team),
-    valveGlobalCache
-  );
-}
 
 function renderPlayers() {
   const setText = (id, value) => {
@@ -279,21 +269,18 @@ function renderPlayers() {
     if (node) node.textContent = value;
   };
   const trackedTeams = new Set(allPlayers.map(p => p.current_team?.id).filter(Boolean));
-  const playersWithStats = allPlayers.filter(p => (playerStatMap[p.id]?.maps_played || 0) > 0).length;
+  const rankedCount = allPlayers.filter(p => playerRating(playerStatMap[p.id]) != null).length;
   setText('player-total', allPlayers.length);
   setText('player-team-total', trackedTeams.size);
-  setText('player-stat-total', playersWithStats);
+  setText('player-stat-total', rankedCount);
 
   let players = allPlayers.slice();
   if (teamFilterId) players = players.filter(p => String(p.current_team?.id) === String(teamFilterId));
   if (playerQuery) players = players.filter(p => (p.name || '').toLowerCase().includes(playerQuery));
 
-  // Rank by a combined K/D + ADR + sample-size + Valve-standings score
-  // (see rankPlayersByRating in shared.js) — not just team standing or
-  // name — so a player who only racks up stats against unranked teams
-  // can't land at #1 over someone performing well against real
-  // competition.
-  players = rankPlayersByRating(players, playerStatMap, teamTierMap);
+  // Player ranking uses individual performance only. Valve's team rank
+  // remains a separate context badge and never changes this score.
+  players = rankPlayersByRating(players, playerStatMap);
 
   if (!players.length) {
     document.getElementById('content').innerHTML = `
@@ -305,7 +292,11 @@ function renderPlayers() {
     return;
   }
 
-  document.getElementById('content').innerHTML = players.map((p, i) => renderPlayerCard(p, i + 1)).join('');
+  let rankedPosition = 0;
+  document.getElementById('content').innerHTML = players.map(p => {
+    const position = playerRating(playerStatMap[p.id]) == null ? null : ++rankedPosition;
+    return renderPlayerCard(p, position);
+  }).join('');
 }
 
 function renderPlayerCard(p, position) {
