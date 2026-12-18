@@ -1529,40 +1529,93 @@ async function enqueueFinishedGames(matches, env) {
   return added;
 }
 
-function extractPandaPlayerRows(game, meta) {
-  const rows = [];
-  const playerRows = Array.isArray(game) ? game : (game?.players || []);
-
-  playerRows.forEach(gp => {
-    const stats = gp.player_stats || gp;
-    const player = gp.player || {};
-    // gp.id is the stat-row ID, not necessarily the player's ID.
-    // Using it can collide with a different current roster player's ID.
-    const playerId = player.id ?? gp.player_id ?? null;
-    const playerName = player.nickname || player.name || player.slug ||
-      gp.nickname || gp.player_name || gp.name || null;
-    if (playerId == null && !playerName) return;
-    rows.push({
-      game_id:    meta.gameId,
-      match_id:   meta.matchId,
-      player_id:  playerId,
-      player_name: playerName,
-      team_id:    gp.team_id ?? gp.team?.id ?? null,
-      // Keep missing fields null so the collector can distinguish an
-      // unavailable stats response from a genuine zero in one category.
-      kills:      stats.kills ?? null,
-      deaths:     stats.deaths ?? null,
-      assists:    stats.assists ?? null,
-      headshots:  stats.headshots ?? null,
-      adr:        stats.adr ?? stats.damage_per_round ?? null,
-      map:        meta.mapName,
-      date:       meta.date,
-      source:     'pandascore',
-    });
-  });
-  return rows;
+function normalizePandaStatsObject(value) {
+  if (Array.isArray(value)) {
+    const out = {};
+    for (const item of value) {
+      const key = item?.name || item?.stat_name || item?.type;
+      const val = item?.value ?? item?.stat?.value ?? item?.count ?? null;
+      if (key && val != null) out[String(key).toLowerCase().replace(/[^a-z0-9]/g, '_')] = val;
+    }
+    return out;
+  }
+  return value && typeof value === 'object' ? value : {};
 }
 
+function extractPandaPlayerRows(game, meta) {
+  const rows = [];
+  if (!game) return rows;
+
+  // The game-level endpoint can expose players directly or grouped under
+  // teams. The match-level endpoint and newer Stats API can also wrap stat
+  // values in player_stats / stats.counts / stats.per_game_averages.
+  const entries = [];
+  const addEntries = (list, team) => {
+    if (!Array.isArray(list)) return;
+    for (const entry of list) entries.push({ entry, team });
+  };
+
+  if (Array.isArray(game)) {
+    addEntries(game, null);
+  } else {
+    addEntries(game.players, null);
+    addEntries(game.player_stats, null);
+    addEntries(game.stats?.players, null);
+    for (const team of (game.teams || [])) addEntries(team.players, team);
+  }
+
+  const seen = new Set();
+  for (const { entry: gp, team } of entries) {
+    const player = gp?.player || gp?.participant || {};
+    const playerId = player.id ?? gp?.player_id ?? gp?.id ?? null;
+    const playerName = player.nickname || player.name || player.slug ||
+      gp?.nickname || gp?.player_name || gp?.name || null;
+    if (playerId == null && !playerName) continue;
+
+    const dedupeKey = playerId != null ? `id:${playerId}` : `name:${normPlayerName(playerName)}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const playerStats = normalizePandaStatsObject(gp?.player_stats);
+    const statsRoot = normalizePandaStatsObject(gp?.stats || gp?.statistics);
+    const directStats = normalizePandaStatsObject(gp);
+    const counts = normalizePandaStatsObject(
+      statsRoot.counts || statsRoot.total || playerStats.counts || playerStats
+    );
+    const averages = normalizePandaStatsObject(
+      statsRoot.per_game_averages || statsRoot.averages ||
+      playerStats.per_game_averages || playerStats.averages
+    );
+
+    const pick = (...values) => values.find(value => value != null);
+    const kills = pick(counts.kills, counts.total_kills, playerStats.kills, directStats.kills);
+    const deaths = pick(counts.deaths, counts.total_deaths, playerStats.deaths, directStats.deaths);
+    const assists = pick(counts.assists, counts.total_assists, playerStats.assists, directStats.assists);
+    const headshots = pick(counts.headshots, counts.total_headshots, playerStats.headshots, directStats.headshots);
+    const adr = pick(
+      averages.adr, averages.damage_per_round, averages.average_damage_per_round,
+      counts.adr, counts.damage_per_round, playerStats.adr,
+      playerStats.damage_per_round, directStats.adr, directStats.damage_per_round
+    );
+
+    rows.push({
+      game_id: meta.gameId,
+      match_id: meta.matchId,
+      player_id: playerId,
+      player_name: playerName,
+      team_id: gp?.team_id ?? gp?.team?.id ?? team?.id ?? null,
+      kills: kills ?? null,
+      deaths: deaths ?? null,
+      assists: assists ?? null,
+      headshots: headshots ?? null,
+      adr: adr ?? null,
+      map: meta.mapName,
+      date: meta.date,
+      source: 'pandascore',
+    });
+  }
+  return rows;
+}
 // Merge partial PandaScore map rows with GRID rows by normalized nickname.
 // PandaScore remains preferred when both sources have a usable line; GRID fills
 // players/fields that PandaScore omitted instead of being skipped on partial data.
@@ -1601,15 +1654,24 @@ function mergeProviderPlayerRows(primaryRows, supplementRows) {
 }
 
 async function fetchPandaGameStats(meta, token) {
+  // Stats are collected per map/game. Fetching /matches/{matchId}/players/stats
+  // here returned match-level totals for every map and did not correspond to
+  // the map being processed. PandaScore's /games/{gameId} endpoint returns the
+  // completed game's detailed stats and exposes its complete/detailed_stats
+  // readiness flags.
   const res = await fetchUpstream(
-    `${PANDA_BASE}/csgo/matches/${meta.matchId}/players/stats`,
+    `${PANDA_BASE}/csgo/games/${meta.gameId}`,
     { headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' } }
   );
   if (!res.ok) {
-    console.error(`PandaScore match ${meta.matchId} player stats failed: ${res.status}`);
+    console.warn(`PandaScore game ${meta.gameId} detailed stats failed: ${res.status}`);
     return null;
   }
-  return res.json();
+  const game = await res.json();
+  if (game?.complete === false || game?.detailed_stats === false) {
+    console.warn(`PandaScore game ${meta.gameId} is not marked complete/detailed yet (complete=${game?.complete}, detailed_stats=${game?.detailed_stats})`);
+  }
+  return game;
 }
 
 async function resolveGridPlayerId(name, teamId, env) {
@@ -1907,7 +1969,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v7-grid-postgame-archive';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v8-game-level-pandascore';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
