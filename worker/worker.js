@@ -3120,6 +3120,8 @@ async function handleFetch(request, env) {
     const liveStatus = await readJson(env, KV_LIVE_STATUS, null);
     const running = await readJson(env, KV_LIVE_RUNNING, null);
     const upcoming = await readJson(env, KV_LIVE_UPCOMING, null);
+    const portraitIndex = await readJson(env, KV_PLAYER_PORTRAITS, { byName: {} });
+    const portraitState = await readJson(env, KV_PLAYER_PORTRAITS_STATE, null);
     const lastCronAt = lastCron?.at || null;
     const lastCronMs = lastCronAt ? Date.parse(lastCronAt) : NaN;
     const ageSeconds = Number.isFinite(lastCronMs)
@@ -3135,6 +3137,11 @@ async function handleFetch(request, env) {
       heartbeatStale: ageSeconds === null || ageSeconds > 20 * 60,
       runningMatchesCached: Array.isArray(running) ? running.length : 0,
       upcomingMatchesCached: Array.isArray(upcoming) ? upcoming.length : 0,
+      playerPortraits: {
+        indexedNames: Object.keys(portraitIndex?.byName || {}).length,
+        crawlComplete: portraitState?.complete === true,
+        lastUpdatedAt: portraitState?.updatedAt || null,
+      },
       refreshStatus: liveStatus || null,
     }), origin, 'no-store');
   }
