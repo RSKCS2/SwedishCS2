@@ -253,9 +253,9 @@ let _sweLoaded   = false;
 async function ensureSwedishData() {
   if (_sweLoaded) return;
 
-  const CACHE_KEY = 'swe_players_v3';
+  const CACHE_KEY = 'swe_players_v4';
   const cached = cacheGet(CACHE_KEY, 6 * 60 * 60 * 1000);
-  const stale = cacheGet(CACHE_KEY) || cacheGet('swe_players_v2');
+  const stale = cacheGet(CACHE_KEY) || cacheGet('swe_players_v3') || cacheGet('swe_players_v2');
   if (cached?.players?.length) {
     _sweTeamData = cached.teams || {};
     _swePlayers = cached.players || [];
@@ -1012,6 +1012,38 @@ function extractPicksInOrder(match) {
 }
 
 // ── UI HELPERS ────────────────────────────────────────────────────────────
+// Player portraits use PandaScore first and a scheduled GRID fallback.
+// If both sources lack a photo (or a CDN URL fails), show visible initials
+// instead of silently hiding the image and leaving an empty portrait.
+function playerPortrait(player, imageClass = 'w-full h-full object-contain') {
+  const name = String(player?.name || '?');
+  const escapeAttr = value => String(value || '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[ch]);
+  const safeUrl = value => {
+    if (typeof value !== 'string' || !value) return '';
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' ? url.href : '';
+    } catch (_) { return ''; }
+  };
+  const primary = safeUrl(player?.image_url);
+  const fallback = safeUrl(player?.fallback_image_url);
+  const image = primary || fallback;
+  const backup = primary && fallback && primary !== fallback ? fallback : '';
+  const nameParts = name.trim().split(/\s+/)
+    .map(part => part.replace(/[^a-z0-9]/gi, ''))
+    .filter(Boolean);
+  const initials = (nameParts.length > 1
+    ? nameParts[0][0] + nameParts[nameParts.length - 1][0]
+    : (nameParts[0] || '?').slice(0, 2)).toUpperCase();
+  const wrapperClass = imageClass.replace(/\bobject-(contain|cover)\b/g, '').trim();
+  const img = image
+    ? `<img class="${escapeAttr(imageClass)} absolute inset-0" src="${escapeAttr(image)}" alt="${escapeAttr(name)}" loading="lazy" decoding="async" data-fallback="${escapeAttr(backup)}" onerror="if(this.dataset.fallback && this.dataset.fallbackTried !== '1'){this.dataset.fallbackTried='1';this.src=this.dataset.fallback;}else{this.style.display='none';this.nextElementSibling.classList.remove('hidden');}" />`
+    : '';
+  return `<div class="player-portrait-frame relative overflow-hidden ${escapeAttr(wrapperClass)}" aria-label="${escapeAttr(name)}">${img}<div class="player-photo-placeholder absolute inset-0 flex items-center justify-center ${image ? 'hidden' : ''}" aria-hidden="true"><span>${escapeAttr(initials)}</span></div></div>`;
+}
+
 function swePill(info, align = 'left') {
   if (!info) return '';
   const cls  = info.isFull ? 'full' : info.count >= 3 ? 'majority' : 'partial';

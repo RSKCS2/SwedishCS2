@@ -89,7 +89,7 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=9"></script>
+<script src="shared.js?v=10"></script>
 <script>
 const LIVE_TTL     = 2 * 60 * 1000;
 const UPCOMING_TTL = 5   * 60 * 1000;
@@ -365,7 +365,7 @@ function renderSidebar() {
         const s = statMap[p.id] || {};
         return `
       <li class="flex items-center gap-3">
-        ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-8 h-8 rounded-full object-cover bg-surface-container-highest')}
+        ${playerPortrait(p, 'w-8 h-8 rounded-full object-cover bg-surface-container-highest')}
         <div class="flex-1 min-w-0">
           <div class="font-bold text-sm truncate">${p.name || '?'}</div>
           <div class="font-metadata text-metadata text-on-surface-variant/70 truncate">${p.current_team?.name || 'Free agent'} · ${playerTeamTierMap[p.current_team?.id]?.tier ? `TIER ${playerTeamTierMap[p.current_team.id].tier}` : 'UNRANKED'}</div>
