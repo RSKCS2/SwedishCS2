@@ -580,7 +580,7 @@ function computePeriodRange(key, customStart, customEnd) {
     case 'year':  start = new Date(now.getFullYear(), 0, 1); break;
     case '9m':    start = new Date(now); start.setMonth(now.getMonth() - 9); break;
     case '6m':    start = new Date(now); start.setMonth(now.getMonth() - 6); break;
-    case '3m':    start = new Date(now); start.setMonth(now.getMonth() - 3); break;
+    case '3m':    start = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000); break;
     case 'month': start = new Date(now.getFullYear(), now.getMonth(), 1); break;
     case 'week':  start = new Date(now); start.setDate(now.getDate() - now.getDay()); break;
     case 'day':   start = new Date(now); start.setHours(0, 0, 0, 0); break;
@@ -728,37 +728,44 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
 
   const agg = {};
   rows.forEach(r => {
-    if (r.date) {
-      const d = new Date(r.date);
-      if (d < cutoff) return;
-      if (end && d > end) return;
+    // When a period is selected, undated or invalid rows cannot be assigned
+    // safely to that period, so exclude them instead of leaking old stats in.
+    if (cutoff) {
+      const rowTime = r.date ? Date.parse(r.date) : NaN;
+      if (!Number.isFinite(rowTime) || rowTime < cutoff.getTime()) return;
+      if (end && rowTime > end.getTime()) return;
     }
     const pid = r.player_id ?? (r.player_name ? nameToId[normPlayerNameFE(r.player_name)] : null);
     if (!pid) return;
-    if (!agg[pid]) agg[pid] = { kills: 0, deaths: 0, adrSum: 0, adrCount: 0, maps: 0, headshots: 0, multikills: 0, firstKills: 0 };
+    if (!agg[pid]) agg[pid] = {
+      kills: 0, deaths: 0, adrSum: 0, adrCount: 0, maps: 0,
+      headshots: 0, multikills: 0, firstKills: 0,
+    };
     const a = agg[pid];
-    a.kills += r.kills || 0;
-    a.deaths += r.deaths || 0;
-    if (r.adr != null) { a.adrSum += r.adr; a.adrCount++; }
+    a.kills += Number(r.kills) || 0;
+    a.deaths += Number(r.deaths) || 0;
+    if (r.adr != null && Number.isFinite(Number(r.adr))) {
+      a.adrSum += Number(r.adr);
+      a.adrCount++;
+    }
     a.maps++;
-    // Only populated on GRID-sourced rows (see worker.js's
-    // fetchGridPlayerRows) — PandaScore rows leave these undefined, which
-    // just contributes 0 here rather than skewing anything.
-    a.headshots += r.headshots || 0;
-    if (r.multikills?.length) a.multikills += r.multikills.reduce((s, m) => s + (m.count || 0), 0);
+    a.headshots += Number(r.headshots) || 0;
+    if (r.multikills?.length) a.multikills += r.multikills.reduce((sum, m) => sum + (Number(m.count) || 0), 0);
     if (r.first_kill) a.firstKills++;
   });
 
   const profiles = {};
   Object.entries(agg).forEach(([pid, a]) => {
     profiles[pid] = {
-      kd_ratio:    a.maps ? +(a.kills / Math.max(a.deaths, 1)).toFixed(2) : 0,
-      adr:         a.adrCount ? Math.round(a.adrSum / a.adrCount) : 0,
+      kd_ratio: a.kills / Math.max(a.deaths, 1),
+      adr: a.adrCount ? Math.round(a.adrSum / a.adrCount) : null,
+      adr_exact: a.adrCount ? a.adrSum / a.adrCount : null,
+      adr_maps: a.adrCount,
       maps_played: a.maps,
-      kills:       a.kills,
-      deaths:      a.deaths,
-      hs_pct:      a.kills ? Math.round((a.headshots / a.kills) * 100) : null,
-      multikills:  a.multikills || null,
+      kills: a.kills,
+      deaths: a.deaths,
+      hs_pct: a.kills ? Math.round((a.headshots / a.kills) * 100) : null,
+      multikills: a.multikills || null,
       first_kills: a.firstKills || null,
     };
   });
@@ -769,105 +776,71 @@ function normPlayerNameFE(name) {
   return (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-// ── PLAYER RATING (K/D + ADR, discounted by sample size and competition
-// tier) ──────────────────────────────────────────────────────────────────
-// Sorting players by raw K/D or ADR alone lets someone who only plays
-// D-tier qualifiers (against far weaker opposition, and often on a
-// handful of maps) outrank players putting up real numbers in S/A-tier
-// events. This combines K/D, ADR, sample size (maps played), and the tier
-// of competition their team has actually been facing into one comparable
-// score, used to rank both the Players page and the front page's "Top
-// Players" list.
-// ── PLAYER RATING (K/D + ADR, discounted by sample size and Valve's own
-// Regional Standings rank) ──────────────────────────────────────────────
-// This used to weight players by the `tournament.tier` field on their
-// team's matches (S/A/B/C/D, from PandaScore). That field is frequently
-// missing or stale on PandaScore's side, so most teams silently fell back
-// to the neutral 0.5 default regardless of who they'd actually played —
-// which is what made the ranking feel broken. Valve's own Regional
-// Standings (github.com/ValveSoftware/counter-strike_regional_standings)
-// is already pulled in elsewhere on this site for the Teams page's
-// WORLD/EU rank badges (see fetchValveStandings/findValveRank below) —
-// reuse that same authoritative list here instead.
-//
-// How much a team's Valve rank is allowed to drag a player's rating up or
-// down, from 0 (ignored entirely — pure K/D + ADR + sample size) to 1
-// (full effect). Turn this down to let raw stats matter more, up to weight
-// Valve's rank more heavily.
-const TIER_INFLUENCE = 0.8;
+// ── PLAYER LEADERBOARD RATING ────────────────────────────────────────────
+// Keep the method deliberately simple and independent of team reputation:
+// 60% K/D + 40% ADR. Scores are pulled toward a neutral baseline for small
+// samples, rather than multiplying the entire score by maps played. A player
+// needs at least 3 maps in the selected period to receive a leaderboard rank.
+const PLAYER_RATING_MIN_MAPS = 3;
+const PLAYER_RATING_PRIOR_MAPS = 5;
+const PLAYER_RATING_BASELINE_KD = 1.0;
+const PLAYER_RATING_BASELINE_ADR = 80;
+const PLAYER_RATING_KD_WEIGHT = 0.6;
+const PLAYER_RATING_ADR_WEIGHT = 0.4;
+const PLAYER_RATING_KD_CAP = 2.5;
 
-// How many maps it takes for the sample-size discount to reach full
-// confidence (1.0) in a player's stats. A player with fewer maps than
-// this still ranks lower than an equally-good player with more — that
-// part is intentional, the discount is what "confidence" ramping means
-// — but a lower number here shortens the runway, so someone with, say,
-// 5-6 maps isn't as heavily penalized against someone with 15+. Raise it
-// to demand a longer track record before trusting the raw numbers, lower
-// it to let a short sample carry more weight sooner.
-const CONFIDENCE_RAMP_MAPS = 6;
+function playerRating(stat) {
+  const maps = Math.max(0, Number(stat?.maps_played) || 0);
+  if (!stat || maps < PLAYER_RATING_MIN_MAPS) return null;
 
-// Valve's published lists run to ~30 ranked teams. #1 gets full weight,
-// rank 30 gets a low-but-nonzero weight, and a team absent from the list
-// entirely (never cracked the Top 30) gets the weakest weight, similar to
-// the old "D-tier" floor.
-const VALVE_RANK_FLOOR = 30;
-function valveRankWeight(rank) {
-  if (!rank) return 0.2;
-  const clamped = Math.min(rank, VALVE_RANK_FLOOR);
-  return 1 - (clamped - 1) / (VALVE_RANK_FLOOR - 1) * 0.8; // rank 1 → 1.0, rank 30 → 0.2
+  // Cap extreme ratios so a tiny/zero-death sample or bad source row cannot
+  // dominate the leaderboard. The five-map prior stabilizes both metrics.
+  const rawKd = Math.max(0, Number(stat.kd_ratio) || 0);
+  const kd = Math.min(rawKd, PLAYER_RATING_KD_CAP);
+  const adjustedKd = (
+    kd * maps + PLAYER_RATING_BASELINE_KD * PLAYER_RATING_PRIOR_MAPS
+  ) / (maps + PLAYER_RATING_PRIOR_MAPS);
+
+  const adrMaps = Math.max(0, Number(stat.adr_maps) || 0);
+  const rawAdr = stat.adr_exact != null
+    ? Number(stat.adr_exact)
+    : (stat.adr != null ? Number(stat.adr) : PLAYER_RATING_BASELINE_ADR);
+  const safeAdr = Number.isFinite(rawAdr) ? Math.max(0, rawAdr) : PLAYER_RATING_BASELINE_ADR;
+  const adjustedAdr = (
+    safeAdr * adrMaps + PLAYER_RATING_BASELINE_ADR * PLAYER_RATING_PRIOR_MAPS
+  ) / (adrMaps + PLAYER_RATING_PRIOR_MAPS);
+
+  // 100 is a neutral baseline (1.0 K/D and 80 ADR). Higher is better.
+  return 100 * (
+    PLAYER_RATING_KD_WEIGHT * adjustedKd +
+    PLAYER_RATING_ADR_WEIGHT * (adjustedAdr / PLAYER_RATING_BASELINE_ADR)
+  );
 }
 
-// Builds { teamId: weight } from a list of {id, name} teams (e.g. players'
-// current_team) against an already-fetched Valve standings list. Unlike
-// the old tier map this has nothing to do with any particular match
-// window — Valve's standings are a single global snapshot — so callers no
-// longer need match history just to weight players.
-function buildValveTierMap(teamList, valveGlobal) {
-  const map = {};
-  (teamList || []).forEach(t => {
-    if (!t?.id || map[t.id] !== undefined) return;
-    const rank = findValveRank(valveGlobal, t.name)?.rank ?? null;
-    map[t.id] = valveRankWeight(rank);
-  });
-  return map;
-}
-
-// A single comparable score per player. Rewards real production (K/D,
-// ADR) but discounts it by (a) how small the sample is — a hot streak
-// over 2 maps shouldn't outrank a full season — and (b) the tier of
-// competition, so stat-padding against weaker opposition doesn't outrank
-// solid performances against top-tier teams.
-function playerRating(stat, tierWeight = 0.5) {
-  if (!stat || !stat.maps_played) return 0;
-  const confidence  = Math.min(stat.maps_played / CONFIDENCE_RAMP_MAPS, 1); // ramps up over the first CONFIDENCE_RAMP_MAPS maps
-  const kdComponent  = stat.kd_ratio || 0;    // typically ~0.5–2.0
-  const adrComponent = (stat.adr || 0) / 100; // typically ~0.5–1.2
-  const rawScore = kdComponent * 0.5 + adrComponent * 0.5;
-  // Blend tierWeight toward 1 (no-op) by TIER_INFLUENCE, so raw stats keep
-  // more of their own weight instead of being multiplied by tierWeight
-  // directly. At TIER_INFLUENCE = 1 this is identical to the old formula;
-  // at 0 the tier has no effect at all.
-  const effectiveTierWeight = 1 - TIER_INFLUENCE * (1 - tierWeight);
-  return rawScore * effectiveTierWeight * confidence;
-}
-
-// Sorts players by playerRating (desc). Players with no recorded stats
-// score 0 and sink to the bottom, ordered alphabetically among themselves
-// so the tail of the list is still stable rather than shuffling on every
-// render.
-function rankPlayersByRating(players, statMap, tierMap) {
+function rankPlayersByRating(players, statMap) {
   return (players || []).slice().sort((a, b) => {
-    const sa = statMap[a.id], sb = statMap[b.id];
-    // A free agent faces no tiered competition at all, so they get the
-    // same floor weight as a team that never cracked Valve's Top 30 (see
-    // valveRankWeight's fallback) — not the neutral 0.5 fallback used
-    // when a rostered player's team just isn't in the map yet. The old
-    // 0.5 was letting free agents' raw stats outrank players grinding it
-    // out on real bottom-tier teams.
-    const ta = a.current_team ? (tierMap[a.current_team.id] ?? 0.5) : 0.2;
-    const tb = b.current_team ? (tierMap[b.current_team.id] ?? 0.5) : 0.2;
-    const ra = playerRating(sa, ta), rb = playerRating(sb, tb);
-    if (rb !== ra) return rb - ra;
+    const sa = statMap?.[a.id];
+    const sb = statMap?.[b.id];
+    const ra = playerRating(sa);
+    const rb = playerRating(sb);
+
+    // Qualified players always come first. Unqualified players are kept in
+    // the directory, ordered by map sample then name, but never get a rank.
+    if (ra == null && rb != null) return 1;
+    if (rb == null && ra != null) return -1;
+    if (ra != null && rb != null && Math.abs(rb - ra) > 0.0001) return rb - ra;
+
+    const mapsA = Number(sa?.maps_played) || 0;
+    const mapsB = Number(sb?.maps_played) || 0;
+    if (mapsA !== mapsB) return mapsB - mapsA;
+
+    const kdA = Number(sa?.kd_ratio) || 0;
+    const kdB = Number(sb?.kd_ratio) || 0;
+    if (kdA !== kdB) return kdB - kdA;
+
+    const adrA = Number(sa?.adr) || 0;
+    const adrB = Number(sb?.adr) || 0;
+    if (adrA !== adrB) return adrB - adrA;
     return (a.name || '').localeCompare(b.name || '');
   });
 }
