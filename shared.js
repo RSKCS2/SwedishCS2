@@ -777,10 +777,10 @@ function normPlayerNameFE(name) {
 }
 
 // ── PLAYER LEADERBOARD RATING ────────────────────────────────────────────
-// Keep the method deliberately simple and independent of team reputation:
-// 60% K/D + 40% ADR. Scores are pulled toward a neutral baseline for small
-// samples, rather than multiplying the entire score by maps played. A player
-// needs at least 3 maps in the selected period to receive a leaderboard rank.
+// Team tier is the primary ranking group (derived from Valve global ranks).
+// Within each tier, individual performance is scored 60% K/D + 40% ADR.
+// Scores are pulled toward a neutral baseline for small samples rather than
+// multiplying the entire score by map count. Three maps are required to rank.
 const PLAYER_RATING_MIN_MAPS = 3;
 const PLAYER_RATING_PRIOR_MAPS = 5;
 const PLAYER_RATING_BASELINE_KD = 1.0;
