@@ -653,13 +653,13 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  const CACHE_VERSION = 'v3';
+  const CACHE_VERSION = 'v4';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
 
   let rows = cacheGet(STATS_KEY) || [];
-  const staleRows = rows.length ? rows : (cacheGet('swe_player_stats_v2') || cacheGet('swe_player_stats_v1') || []);
+  const staleRows = rows.length ? rows : (cacheGet('swe_player_stats_v3') || cacheGet('swe_player_stats_v2') || cacheGet('swe_player_stats_v1') || []);
   if (!rows.length && staleRows.length) rows = staleRows;
 
   const lastFetch = parseInt(localStorage.getItem(STATS_FETCH_KEY) || '0', 10);
@@ -723,11 +723,31 @@ function timeAgo(dateStr) {
 }
 
 function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
-  const nameToId = {};
-  players.forEach(p => { if (p.name) nameToId[normPlayerNameFE(p.name)] = p.id; });
+  // IDs from PandaScore and GRID are not guaranteed to be the same. Keep a
+  // strict current-roster ID map, then fall back to an unambiguous player
+  // nickname/full-name match when the stats-provider ID is unknown.
+  const currentIds = new Map();
+  const nameToId = new Map();
+  const ambiguousNames = new Set();
+  const addPlayerAlias = (alias, id) => {
+    const key = normPlayerNameFE(alias);
+    if (!key || id == null || ambiguousNames.has(key)) return;
+    if (nameToId.has(key) && String(nameToId.get(key)) !== String(id)) {
+      nameToId.delete(key);
+      ambiguousNames.add(key);
+      return;
+    }
+    nameToId.set(key, id);
+  };
+
+  (players || []).forEach(p => {
+    if (p?.id == null) return;
+    currentIds.set(String(p.id), p.id);
+    [p.name, p.nickname, p.slug, p.full_name].forEach(alias => addPlayerAlias(alias, p.id));
+  });
 
   const agg = {};
-  rows.forEach(r => {
+  (rows || []).forEach(r => {
     // When a period is selected, undated or invalid rows cannot be assigned
     // safely to that period, so exclude them instead of leaking old stats in.
     if (cutoff) {
@@ -735,8 +755,14 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
       if (!Number.isFinite(rowTime) || rowTime < cutoff.getTime()) return;
       if (end && rowTime > end.getTime()) return;
     }
-    const pid = r.player_id ?? (r.player_name ? nameToId[normPlayerNameFE(r.player_name)] : null);
-    if (!pid) return;
+
+    const providerId = r.player_id == null ? null : currentIds.get(String(r.player_id));
+    const nameId = r.player_name ? nameToId.get(normPlayerNameFE(r.player_name)) : null;
+    // Do not let a valid-but-foreign provider ID hide a matching Swedish
+    // player name. This was the reason some cards stayed blank despite rows.
+    const pid = providerId ?? nameId;
+    if (pid == null) return;
+
     if (!agg[pid]) agg[pid] = {
       kills: 0, deaths: 0, adrSum: 0, adrCount: 0, maps: 0,
       headshots: 0, multikills: 0, firstKills: 0,
@@ -773,7 +799,9 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
 }
 
 function normPlayerNameFE(name) {
-  return (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return String(name || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
 // ── PLAYER LEADERBOARD RATING ────────────────────────────────────────────
