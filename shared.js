@@ -653,42 +653,53 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  // v5 intentionally refreshes the bundled snapshot after the player-page
-  // portrait update. Keep prior versions as a last-known-good fallback so a
-  // temporary Worker/KV issue never wipes the numbers from existing visitors.
-  const CACHE_VERSION = 'v5';
+  const CACHE_VERSION = 'v6';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
+  const EMPTY_RETRY_MS = 10 * 60 * 1000;
 
-  let rows = cacheGet(STATS_KEY) || [];
-  const staleRows = rows.length ? rows : (
-    cacheGet('swe_player_stats_v4') ||
-    cacheGet('swe_player_stats_v3') ||
-    cacheGet('swe_player_stats_v2') ||
-    cacheGet('swe_player_stats_v1') || []
-  );
+  const currentRows = cacheGet(STATS_KEY);
+  let rows = Array.isArray(currentRows) ? currentRows : [];
+
+  // An empty array is truthy in JavaScript. Do not let an empty newer cache
+  // hide an older, populated snapshot: use the first valid non-empty cache.
+  const staleRows = rows.length ? rows : [
+    cacheGet('swe_player_stats_v5'),
+    cacheGet('swe_player_stats_v4'),
+    cacheGet('swe_player_stats_v3'),
+    cacheGet('swe_player_stats_v2'),
+    cacheGet('swe_player_stats_v1'),
+  ].find(candidate => Array.isArray(candidate) && candidate.length > 0) || [];
+
   if (!rows.length && staleRows.length) rows = staleRows;
 
   const lastFetch = parseInt(localStorage.getItem(STATS_FETCH_KEY) || '0', 10);
-  const isStale = Date.now() - lastFetch > STATS_STALE_MS;
-  if (isStale || !rows.length) {
+  const retryWindow = rows.length ? STATS_STALE_MS : EMPTY_RETRY_MS;
+  const isStale = !lastFetch || Date.now() - lastFetch > retryWindow;
+  if (isStale) {
     try {
       const fetched = await pandaFetch('/csgo/player-stats?all=1', { bypassGuard: true });
       if (!Array.isArray(fetched)) throw new Error('Bundled player-stat endpoint returned a non-array response');
       if (fetched.length) {
-        rows = mergePlayerStatRows([], fetched);
+        // Merge with the last-known-good data instead of replacing it with a
+        // partial newly published window. Fresh rows win on identical game/player keys.
+        rows = mergePlayerStatRows(staleRows, fetched);
         cacheSet(STATS_KEY, rows);
       } else {
         rows = staleRows;
+        console.warn('[SWE] Player-stat endpoint returned an empty snapshot; retaining cached rows');
       }
       localStorage.setItem(STATS_FETCH_KEY, Date.now().toString());
     } catch(e) {
       console.warn('[SWE] Failed to load bundled player stats; retaining last-known-good data:', e);
       rows = staleRows;
+      // Back off briefly when the source is empty/unavailable instead of
+      // issuing a new request on every page render.
+      localStorage.setItem(STATS_FETCH_KEY, Date.now().toString());
     }
   }
-  return rows;
+  return Array.isArray(rows) ? rows : [];
 }
 
 // ── FRAGBITE NEWS ─────────────────────────────────────────────────────────
