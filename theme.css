@@ -1095,3 +1095,13 @@ footer { margin-top: 44px !important; }
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Explain why a player without the minimum recent sample has no rank. */
+.player-rank-hint {
+  margin: -4px 0 0;
+  color: var(--swe-muted);
+  font-size: .62rem;
+  line-height: 1.35;
+  text-align: center;
+}

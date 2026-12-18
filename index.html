@@ -62,7 +62,7 @@
     <div class="bg-deep-navy rounded-xl p-4 border border-outline-variant/10">
       <h3 class="font-label-caps text-label-caps text-on-surface-variant mb-4 uppercase">Trending</h3>
       <div>
-        <h4 class="font-bold text-lg mb-3">Top Players This Month</h4>
+        <h4 class="font-bold text-lg mb-3">Top Players · 90 Days</h4>
         <ul id="sidebar-players" class="flex flex-col gap-3">
           <li class="font-metadata text-metadata text-on-surface-variant">Loading…</li>
         </ul>
@@ -89,7 +89,7 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=6"></script>
+<script src="shared.js?v=7"></script>
 <script>
 const LIVE_TTL     = 2 * 60 * 1000;
 const UPCOMING_TTL = 5   * 60 * 1000;
@@ -119,7 +119,6 @@ async function loadNews() {
 
 let historyMatches = [];
 let playerStatRows = [];
-let valveGlobalCache = [];
 
 async function fetchMatches() {
   try {
@@ -127,11 +126,9 @@ async function fetchMatches() {
 
     const historyP = ensureMatchHistory().catch(e => { console.warn('[SWE] History unavailable for H2H:', e); return []; });
     const statsP = ensurePlayerGameStats().catch(e => { console.warn('[SWE] Player stats unavailable for sidebar:', e); return []; });
-    const valveP = fetchValveStandings('global').catch(e => { console.warn('[SWE] Valve standings unavailable for sidebar:', e); return []; });
 
-    Promise.all([statsP, valveP]).then(([stats, standings]) => {
+    statsP.then(stats => {
       playerStatRows = stats || [];
-      valveGlobalCache = standings || [];
       renderSidebar();
     });
 
@@ -333,22 +330,16 @@ function renderUpcomingCard(match) {
   </article>`;
 }
 
-// "Top Players This Month" — ranked by real K/D + ADR + sample size +
-// Valve Regional Standings weight (rankPlayersByRating, see shared.js),
-// not just raw stats, so a player who only plays unranked opposition
-// can't land at #1 over someone performing well against real competition.
-// Valve's standings are a single global snapshot (not scoped to a match
-// window), so the tier map only depends on the roster, not the period.
+// "Top Players · 90 Days" uses the same individual performance formula
+// and 3-map qualification rule as the Players leaderboard.
 function renderSidebar() {
-  const tierMap = buildValveTierMap(
-    getSwedishPlayers().filter(p => p.current_team).map(p => p.current_team),
-    valveGlobalCache
-  );
-  const { start, end } = computePeriodRange('month');
-  const statMap = playerStatRows.length ? buildPlayerStatProfiles(playerStatRows, start, getSwedishPlayers(), end) : {};
+  const { start, end } = computePeriodRange('3m');
+  const statMap = playerStatRows.length
+    ? buildPlayerStatProfiles(playerStatRows, start, getSwedishPlayers(), end)
+    : {};
 
-  const players = rankPlayersByRating(getSwedishPlayers(), statMap, tierMap)
-    .filter(p => statMap[p.id]?.maps_played)
+  const players = rankPlayersByRating(getSwedishPlayers(), statMap)
+    .filter(p => playerRating(statMap[p.id]) != null)
     .slice(0, 5);
 
   const playersHtml = players.length
@@ -360,11 +351,11 @@ function renderSidebar() {
         <div class="flex-1 min-w-0">
           <div class="font-bold text-sm truncate">${p.name || '?'}</div>
           <div class="font-metadata text-metadata text-on-surface-variant/70 truncate">${p.current_team?.name || 'Free agent'}</div>
-          <div class="font-label-caps text-label-caps text-swedish-gold/90 mt-0.5">${s.kd_ratio ?? '—'} K/D · ${s.adr ?? '—'} ADR · ${s.maps_played ?? 0} maps</div>
+          <div class="font-label-caps text-label-caps text-swedish-gold/90 mt-0.5">${playerRating(s).toFixed(1)} RATING · ${s.kd_ratio?.toFixed(2) ?? '—'} K/D · ${s.adr ?? '—'} ADR</div>
         </div>
       </li>`;
       }).join('')
-    : `<li class="font-metadata text-metadata text-on-surface-variant">No player data yet.</li>`;
+    : `<li class="font-metadata text-metadata text-on-surface-variant">No players have enough recent maps yet.</li>`;
   document.getElementById('sidebar-players').innerHTML = playersHtml;
 }
 

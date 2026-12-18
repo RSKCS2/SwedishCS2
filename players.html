@@ -71,18 +71,18 @@
     <header class="page-hero">
       <div class="page-hero-copy">
         <div class="page-hero-eyebrow">Swedish CS2 · Player index</div>
-        <h1>Players, ranked by performance.</h1>
-        <p>Explore every tracked Swedish player. The leaderboard blends K/D, ADR, map sample size and the strength of each player's team — not just raw numbers.</p>
+        <h1>Swedish player leaderboard.</h1>
+        <p>Rankings are based on each player's own performance: 60% K/D and 40% ADR. Small samples are pulled toward average; team rank is shown for context and never changes a player's score.</p>
         <div class="page-hero-tags">
-          <span>PERIOD-BASED STATS</span>
-          <span>K/D + ADR</span>
-          <span>VALVE RANK CONTEXT</span>
+          <span>LAST 90 DAYS OF STATS</span>
+          <span>60% K/D · 40% ADR</span>
+          <span>3-MAP MINIMUM</span>
         </div>
       </div>
       <div class="page-hero-metrics" aria-label="Player index overview">
         <div class="page-hero-metric"><strong id="player-total">—</strong><span>PLAYERS</span></div>
         <div class="page-hero-metric"><strong id="player-team-total">—</strong><span>TEAMS</span></div>
-        <div class="page-hero-metric"><strong id="player-stat-total">—</strong><span>WITH STATS</span></div>
+        <div class="page-hero-metric"><strong id="player-stat-total">—</strong><span>RANKED</span></div>
       </div>
     </header>
 
@@ -92,7 +92,7 @@
     </div>
 
     <div id="custom-date-range" class="hidden bg-deep-navy rounded-xl p-4 border border-outline-variant/20 flex flex-wrap gap-4 items-center">
-      <span class="font-label-caps text-label-caps text-on-surface-variant">CUSTOM RANGE:</span>
+      <span class="font-label-caps text-label-caps text-on-surface-variant">CUSTOM RANGE (LAST 90 DAYS):</span>
       <label class="flex items-center gap-2 text-sm text-on-surface-variant">
         From
         <input id="custom-date-start" type="date"
@@ -138,27 +138,22 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=6"></script>
+<script src="shared.js?v=7"></script>
 <script>
 const PERIODS = [
+  ['3m',     'Last 90 Days'],
   ['month',  'This Month'],
-  ['3m',     '3 Months'],
   ['week',   'This Week'],
   ['day',    'Today'],
-  ['6m',     '6 Months'],
-  ['9m',     '9 Months'],
-  ['year',   'This Year'],
-  ['all',    'All Time'],
-  ['custom', 'Custom Date'],
+  ['custom', 'Custom Range'],
 ];
 
 let allPlayers = [];
 let playerQuery = '';
 let teamFilterId = '';
-let periodKey = 'month';
+let periodKey = '3m';
 let customStart = '';
 let customEnd = '';
-let teamTierMap = {};
 let valveGlobalCache = [];
 let valveEuropeCache = [];
 let valveAmericasCache = [];
@@ -169,9 +164,22 @@ let playerStatMap = {};
 window.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('period-tabs').innerHTML = PERIODS.map(([key, label]) => `
     <button class="period-tab font-label-caps text-label-caps px-4 py-2 rounded border border-outline-variant/30 text-on-surface-variant hover:border-swedish-gold transition-colors"
-      aria-pressed="${key === periodKey}" onclick="setPeriod('${key}')">${label}</button>`).join('');
+      aria-pressed="${key === periodKey}" onclick="setPeriod('${key}', this)">${label}</button>`).join('');
 
   try {
+    const today = new Date();
+    const minDate = new Date(today.getTime() - 90 * 24 * 60 * 60 * 1000);
+    const toLocalDate = date => {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+    document.getElementById('custom-date-start').min = toLocalDate(minDate);
+    document.getElementById('custom-date-end').min = toLocalDate(minDate);
+    document.getElementById('custom-date-start').max = toLocalDate(today);
+    document.getElementById('custom-date-end').max = toLocalDate(today);
+
     await ensureSwedishData();
     allPlayers = getSwedishPlayers().filter(p => (p.role || '').toLowerCase() !== 'coach');
 
@@ -194,7 +202,6 @@ window.addEventListener('DOMContentLoaded', async () => {
         fetchValveStandings('americas'),
         fetchValveStandings('asia'),
       ]);
-      recomputeTierMap();
     } catch(e) {
       console.warn('[SWE] Could not load Valve standings for player ranking:', e);
     }
@@ -229,12 +236,11 @@ function onTeamFilter(id) {
   renderPlayers();
 }
 
-function setPeriod(key) {
+function setPeriod(key, button) {
   periodKey = key;
   document.querySelectorAll('#period-tabs .period-tab').forEach(btn => btn.setAttribute('aria-pressed', 'false'));
-  event.target.setAttribute('aria-pressed', 'true');
+  if (button) button.setAttribute('aria-pressed', 'true');
   document.getElementById('custom-date-range').classList.toggle('hidden', key !== 'custom');
-  recomputeTierMap();
   recomputeStats();
   renderPlayers();
 }
@@ -242,7 +248,10 @@ function setPeriod(key) {
 function onCustomDateChange() {
   customStart = document.getElementById('custom-date-start').value;
   customEnd   = document.getElementById('custom-date-end').value;
-  recomputeTierMap();
+  if (customStart && customEnd && customStart > customEnd) {
+    customEnd = customStart;
+    document.getElementById('custom-date-end').value = customEnd;
+  }
   recomputeStats();
   renderPlayers();
 }
@@ -253,18 +262,6 @@ function recomputeStats() {
   playerStatMap = buildPlayerStatProfiles(playerStatRows, start, allPlayers, end);
 }
 
-// Competition weight per team, now sourced from Valve's Regional
-// Standings (see buildValveTierMap in shared.js) instead of match
-// history. Valve's list is a single global snapshot, not scoped to any
-// date range, so this no longer depends on the selected period — it just
-// maps each team currently on the roster to its Valve-rank-derived
-// weight.
-function recomputeTierMap() {
-  teamTierMap = buildValveTierMap(
-    allPlayers.filter(p => p.current_team).map(p => p.current_team),
-    valveGlobalCache
-  );
-}
 
 function renderPlayers() {
   const setText = (id, value) => {
@@ -272,21 +269,18 @@ function renderPlayers() {
     if (node) node.textContent = value;
   };
   const trackedTeams = new Set(allPlayers.map(p => p.current_team?.id).filter(Boolean));
-  const playersWithStats = allPlayers.filter(p => (playerStatMap[p.id]?.maps_played || 0) > 0).length;
+  const rankedCount = allPlayers.filter(p => playerRating(playerStatMap[p.id]) != null).length;
   setText('player-total', allPlayers.length);
   setText('player-team-total', trackedTeams.size);
-  setText('player-stat-total', playersWithStats);
+  setText('player-stat-total', rankedCount);
 
   let players = allPlayers.slice();
   if (teamFilterId) players = players.filter(p => String(p.current_team?.id) === String(teamFilterId));
   if (playerQuery) players = players.filter(p => (p.name || '').toLowerCase().includes(playerQuery));
 
-  // Rank by a combined K/D + ADR + sample-size + Valve-standings score
-  // (see rankPlayersByRating in shared.js) — not just team standing or
-  // name — so a player who only racks up stats against unranked teams
-  // can't land at #1 over someone performing well against real
-  // competition.
-  players = rankPlayersByRating(players, playerStatMap, teamTierMap);
+  // Player ranking uses individual performance only. Valve's team rank
+  // remains a separate context badge and never changes this score.
+  players = rankPlayersByRating(players, playerStatMap);
 
   if (!players.length) {
     document.getElementById('content').innerHTML = `
@@ -298,7 +292,11 @@ function renderPlayers() {
     return;
   }
 
-  document.getElementById('content').innerHTML = players.map((p, i) => renderPlayerCard(p, i + 1)).join('');
+  let rankedPosition = 0;
+  document.getElementById('content').innerHTML = players.map(p => {
+    const position = playerRating(playerStatMap[p.id]) == null ? null : ++rankedPosition;
+    return renderPlayerCard(p, position);
+  }).join('');
 }
 
 function renderPlayerCard(p, position) {
@@ -322,7 +320,8 @@ function renderPlayerCard(p, position) {
       : (worldRank ? `${p.current_team.name} — World #${worldRank}` : '');
   }
   const stats = playerStatMap[p.id] || {};
-  const kd   = stats.kd_ratio != null ? stats.kd_ratio : '—';
+  const rating = playerRating(stats);
+  const kd   = stats.kd_ratio != null ? stats.kd_ratio.toFixed(2) : '—';
   const adr  = stats.adr != null ? stats.adr : '—';
   const maps = stats.maps_played != null ? stats.maps_played : '—';
   // hs_pct/multikills only ever populate from GRID-sourced rows (see
@@ -330,6 +329,7 @@ function renderPlayerCard(p, position) {
   // when present, in the same stat grid as K/D, ADR and Maps, instead of
   // a separate row underneath.
   const statCols = [
+    { label: 'RATING', value: rating == null ? '—' : rating.toFixed(1) },
     { label: 'K/D', value: kd },
     { label: 'ADR', value: adr },
     ...(stats.kills != null ? [{ label: 'Kills', value: stats.kills }] : []),
@@ -350,7 +350,7 @@ function renderPlayerCard(p, position) {
       ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-full h-full object-contain')}
       <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep-navy/90 to-transparent px-4 pt-8 pb-2">
         <h3 class="player-meta-badge font-body-md text-body-md text-on-surface font-bold m-0 truncate">${p.name || '?'}</h3>
-        <p class="player-meta-badge font-metadata text-metadata text-on-surface-variant truncate${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'}${rankBadgeValue ? ` #${rankBadgeValue}` : ''}</p>
+        <p class="player-meta-badge font-metadata text-metadata text-on-surface-variant truncate${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'}${rankBadgeValue ? ` · Team #${rankBadgeValue}` : ''}</p>
       </div>
     </div>
     <div class="p-4 flex flex-col gap-3 flex-1">
@@ -362,6 +362,7 @@ function renderPlayerCard(p, position) {
           <div class="player-stat-label">${s.label}</div>
         </div>`).join('')}
       </div>
+      ${rating == null ? `<p class="player-rank-hint">${stats.maps_played ? `${Math.max(0, PLAYER_RATING_MIN_MAPS - stats.maps_played)} more map(s) needed to qualify` : 'No stats in this period'}</p>` : ''}
     </div>
   </div>`;
 }

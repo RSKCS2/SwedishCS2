@@ -15,6 +15,18 @@ A try at an all in one place for following Swedish Counter-Strike 2 in Esports.
 - Latest Swedish CS2 Esport news by Fragbite
 - API usage is PandaScore and GRID Esports
 
+## Player leaderboard
+
+The player leaderboard uses the last 90 days of available stats. Its score is intentionally simple:
+
+- 60% K/D and 40% ADR.
+- A five-map neutral prior pulls very small samples toward average instead of multiplying the entire score by map count.
+- The scored K/D input is capped at 1.7 so zero-death/outlier rows cannot overwhelm the leaderboard; the displayed K/D remains the actual value.
+- At least three maps are required for an official player rank.
+- Valve team ranks are displayed as context only; they do not affect a player's score.
+
+The method is centralized in `shared.js` under `PLAYER_RATING_*` so the thresholds and weights are easy to review and adjust. The homepage's Top Players list uses the same calculation.
+
 ## Project structure
 
 ```
