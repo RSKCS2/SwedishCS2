@@ -1264,3 +1264,93 @@ footer { margin-top: 44px !important; }
   .player-card .player-card-body { padding: 13px; }
   .player-card .player-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 }
+
+
+/* Brighter player podiums: rich medal tones, visible metallic ribbons and
+   a restrained color accent so the top three stand out at a glance. */
+.player-card.rank-gold,
+.player-card.rank-silver,
+.player-card.rank-bronze {
+  position: relative;
+  isolation: isolate;
+}
+.player-card.rank-gold::before,
+.player-card.rank-silver::before,
+.player-card.rank-bronze::before {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  pointer-events: none;
+}
+.player-card.rank-gold {
+  border-color: #f5d35f !important;
+  background:
+    radial-gradient(ellipse at 50% -8%, rgba(255,214,78,.32), transparent 57%),
+    linear-gradient(145deg, #59440e 0%, #33280c 42%, #171710 100%) !important;
+  box-shadow: 0 0 0 1px rgba(255,215,82,.18), 0 15px 34px rgba(180,132,17,.24), inset 0 1px 0 rgba(255,244,184,.23) !important;
+}
+.player-card.rank-gold::before { background: linear-gradient(90deg, #b27b12, #fff2a1 48%, #c28b17); }
+.player-card.rank-silver {
+  border-color: #dce7f1 !important;
+  background:
+    radial-gradient(ellipse at 50% -8%, rgba(205,224,242,.3), transparent 57%),
+    linear-gradient(145deg, #465b70 0%, #283746 42%, #151b22 100%) !important;
+  box-shadow: 0 0 0 1px rgba(218,231,243,.17), 0 15px 34px rgba(111,145,176,.22), inset 0 1px 0 rgba(255,255,255,.25) !important;
+}
+.player-card.rank-silver::before { background: linear-gradient(90deg, #778b9e, #f8fcff 48%, #91a6b9); }
+.player-card.rank-bronze {
+  border-color: #e6a16c !important;
+  background:
+    radial-gradient(ellipse at 50% -8%, rgba(242,158,91,.31), transparent 57%),
+    linear-gradient(145deg, #623719 0%, #3b2417 42%, #1b1512 100%) !important;
+  box-shadow: 0 0 0 1px rgba(237,159,99,.17), 0 15px 34px rgba(166,88,39,.23), inset 0 1px 0 rgba(255,224,197,.21) !important;
+}
+.player-card.rank-bronze::before { background: linear-gradient(90deg, #9b572e, #ffd0a1 48%, #a95f32); }
+
+.player-card.rank-gold .rank-ribbon {
+  color: #fff3bd;
+  border-color: rgba(255,226,125,.85);
+  background: linear-gradient(135deg, rgba(113,81,8,.97), rgba(48,35,5,.97));
+  box-shadow: 0 0 18px rgba(246,195,46,.3), 0 5px 14px rgba(0,0,0,.35);
+}
+.player-card.rank-gold .rank-ribbon strong {
+  color: #302304;
+  background: linear-gradient(145deg, #fff6bd, #f4cf4d 58%, #b98011);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.78), 0 1px 6px rgba(255,214,78,.35);
+}
+.player-card.rank-silver .rank-ribbon {
+  color: #f1f7fc;
+  border-color: rgba(226,239,250,.82);
+  background: linear-gradient(135deg, rgba(83,103,122,.98), rgba(31,43,54,.98));
+  box-shadow: 0 0 18px rgba(196,218,237,.22), 0 5px 14px rgba(0,0,0,.35);
+}
+.player-card.rank-silver .rank-ribbon strong {
+  color: #263440;
+  background: linear-gradient(145deg, #fff, #dce6ef 58%, #9daebd);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 6px rgba(225,239,251,.3);
+}
+.player-card.rank-bronze .rank-ribbon {
+  color: #ffe0c5;
+  border-color: rgba(239,177,128,.83);
+  background: linear-gradient(135deg, rgba(126,68,31,.98), rgba(49,29,18,.98));
+  box-shadow: 0 0 18px rgba(229,135,72,.25), 0 5px 14px rgba(0,0,0,.35);
+}
+.player-card.rank-bronze .rank-ribbon strong {
+  color: #3e2111;
+  background: linear-gradient(145deg, #ffe1c2, #dc985f 58%, #96552f);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 1px 6px rgba(237,159,99,.32);
+}
+
+.player-card.rank-gold .player-card-name { color: #ffe69a; }
+.player-card.rank-silver .player-card-name { color: #e4eff8; }
+.player-card.rank-bronze .player-card-name { color: #f3c19b; }
+.player-card.rank-gold .player-stat-cell { border-color: rgba(246,211,105,.24); }
+.player-card.rank-silver .player-stat-cell { border-color: rgba(211,228,243,.23); }
+.player-card.rank-bronze .player-stat-cell { border-color: rgba(235,166,116,.23); }
+.player-card.rank-gold:hover { box-shadow: 0 0 0 1px rgba(255,215,82,.28), 0 20px 42px rgba(180,132,17,.32) !important; }
+.player-card.rank-silver:hover { box-shadow: 0 0 0 1px rgba(218,231,243,.28), 0 20px 42px rgba(111,145,176,.3) !important; }
+.player-card.rank-bronze:hover { box-shadow: 0 0 0 1px rgba(237,159,99,.28), 0 20px 42px rgba(166,88,39,.31) !important; }
