@@ -1579,13 +1579,12 @@ function extractPandaPlayerRows(game, meta) {
     const playerStats = normalizePandaStatsObject(gp?.player_stats);
     const statsRoot = normalizePandaStatsObject(gp?.stats || gp?.statistics);
     const directStats = normalizePandaStatsObject(gp);
-    const counts = normalizePandaStatsObject(
-      statsRoot.counts || statsRoot.total || playerStats.counts || playerStats
-    );
-    const averages = normalizePandaStatsObject(
-      statsRoot.per_game_averages || statsRoot.averages ||
-      playerStats.per_game_averages || playerStats.averages
-    );
+    const countSource = statsRoot.counts ?? statsRoot.total ?? playerStats.counts ??
+      (Object.keys(statsRoot).length ? statsRoot : playerStats);
+    const averageSource = statsRoot.per_game_averages ?? statsRoot.averages ??
+      playerStats.per_game_averages ?? playerStats.averages;
+    const counts = normalizePandaStatsObject(countSource);
+    const averages = normalizePandaStatsObject(averageSource);
 
     const pick = (...values) => values.find(value => value != null);
     const kills = pick(counts.kills, counts.total_kills, playerStats.kills, directStats.kills);
