@@ -3136,6 +3136,13 @@ async function handleFetch(request, env) {
     const upcoming = await readJson(env, KV_LIVE_UPCOMING, null);
     const portraitIndex = await readJson(env, KV_PLAYER_PORTRAITS, { byName: {} });
     const portraitState = await readJson(env, KV_PLAYER_PORTRAITS_STATE, null);
+    const statsWeeksRaw = await readJson(env, KV_STATS_WEEKS, []);
+    const statsWeeks = Array.isArray(statsWeeksRaw) ? statsWeeksRaw : [];
+    const latestStatsWeek = statsWeeks.length ? statsWeeks[0] : null;
+    const latestStatsRowsRaw = latestStatsWeek == null
+      ? []
+      : await readJson(env, STATS_W + latestStatsWeek, []);
+    const latestStatsRows = Array.isArray(latestStatsRowsRaw) ? latestStatsRowsRaw : [];
     const lastCronAt = lastCron?.at || null;
     const lastCronMs = lastCronAt ? Date.parse(lastCronAt) : NaN;
     const ageSeconds = Number.isFinite(lastCronMs)
@@ -3155,6 +3162,11 @@ async function handleFetch(request, env) {
         indexedNames: Object.keys(portraitIndex?.byName || {}).length,
         crawlComplete: portraitState?.complete === true,
         lastUpdatedAt: portraitState?.updatedAt || null,
+      },
+      playerStats: {
+        weeks: statsWeeks.length,
+        latestWeek: latestStatsWeek,
+        latestWeekRows: latestStatsRows.length,
       },
       refreshStatus: liveStatus || null,
     }), origin, 'no-store');
