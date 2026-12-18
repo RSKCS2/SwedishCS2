@@ -745,7 +745,7 @@ function timeAgo(dateStr) {
 function hasUsablePlayerStatRow(row) {
   // A row with all-zero core stats is a placeholder, not a played map.
   // Never let one qualify a player or distort the leaderboard's prior.
-  return ['kills', 'deaths', 'adr', 'headshots'].some(field => {
+  return ['kills', 'deaths'].some(field => {
     const value = Number(row?.[field]);
     return Number.isFinite(value) && value > 0;
   });
