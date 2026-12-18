@@ -1567,7 +1567,7 @@ function extractPandaPlayerRows(game, meta) {
   const seen = new Set();
   for (const { entry: gp, team } of entries) {
     const player = gp?.player || gp?.participant || {};
-    const playerId = player.id ?? gp?.player_id ?? gp?.id ?? null;
+    const playerId = player.id ?? gp?.player_id ?? null;
     const playerName = player.nickname || player.name || player.slug ||
       gp?.nickname || gp?.player_name || gp?.name || null;
     if (playerId == null && !playerName) continue;
@@ -1668,8 +1668,12 @@ async function fetchPandaGameStats(meta, token) {
     return null;
   }
   const game = await res.json();
-  if (game?.complete === false || game?.detailed_stats === false) {
-    console.warn(`PandaScore game ${meta.gameId} is not marked complete/detailed yet (complete=${game?.complete}, detailed_stats=${game?.detailed_stats})`);
+  // PandaScore's own readiness contract: a finished game is safe to consume
+  // only after complete=true. A false/missing detailed_stats flag means no
+  // post-game player line is promised for this game.
+  if (game?.complete !== true || game?.detailed_stats === false) {
+    console.warn(`PandaScore game ${meta.gameId} is not ready for detailed stats (complete=${game?.complete}, detailed_stats=${game?.detailed_stats}); using GRID fallback`);
+    return null;
   }
   return game;
 }
