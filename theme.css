@@ -1105,3 +1105,24 @@ footer { margin-top: 44px !important; }
   line-height: 1.35;
   text-align: center;
 }
+
+
+/* Player portrait fallback: never leave a blank card when a source has no photo
+   or a remote CDN URL stops working. */
+.player-photo-placeholder {
+  color: var(--color-on-surface, #f3f4f6);
+  background:
+    radial-gradient(circle at 75% 22%, rgba(230, 194, 0, .18), transparent 34%),
+    linear-gradient(145deg, rgba(0, 34, 68, .98), rgba(11, 25, 45, .98));
+}
+.player-photo-placeholder span {
+  font-size: clamp(1.4rem, 5vw, 2.8rem);
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: .04em;
+  color: #e6c200;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .42);
+}
+.player-portrait-frame img {
+  object-position: center;
+}
