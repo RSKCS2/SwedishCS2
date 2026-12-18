@@ -43,6 +43,17 @@ For example, Alliance was #36 in the December 7, 2026 European VRS list. With 20
 
 The homepage's Top Players list uses the same regional tier-first ordering and player rating.
 
+## Player portraits
+
+Player portraits are sourced from the existing provider feeds:
+
+- PandaScore `image_url` is used as the primary portrait where available.
+- GRID's CS2 nationality directory is crawled gradually by the scheduled Worker and used as a fallback for missing or broken PandaScore portraits.
+- The Worker stores the GRID portrait index in KV and joins it onto cached player data. Website visits never scrape Liquipedia or contact GRID for portraits.
+- When neither provider has an image, the player card shows initials instead of an empty portrait.
+
+The GRID portrait crawl refreshes weekly. Its cursor is independent from the player roster cursor, so a failed page is retried without losing already collected portraits.
+
 ## Project structure
 
 ```
