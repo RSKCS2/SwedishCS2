@@ -2002,8 +2002,7 @@ async function processStatsQueue(env) {
       // Match against the current Swedish player roster as well as team IDs.
       // Provider team IDs are not always stable across GRID/PandaScore matches.
       const keep = usableRows
-        .filter(r => isTrackedSwedishPlayer(r) || (r.team_id == null && (r.player_name || r.player_id != null)))
-        .filter(r => r.team_id == null || teamIsSwe(r.team_id) || isTrackedSwedishPlayer(r))
+        .filter(r => isTrackedSwedishPlayer(r) || (r.team_id != null && teamIsSwe(r.team_id)))
         .map(r => compactStatsRow({ ...r, game_id: r.game_id ?? meta.gameId, match_id: r.match_id ?? meta.matchId }));
       if (keep.length) {
         if (!rowsByWeek.has(meta.wk)) rowsByWeek.set(meta.wk, []);
@@ -2227,9 +2226,18 @@ function stripGridState(m) {
 }
 
 function compactPlayer(p) {
+  const fullName = p.full_name ||
+    [p.first_name, p.last_name].filter(Boolean).join(' ') || null;
+  const aliases = [...new Set([
+    p.name, p.nickname, p.slug, fullName,
+  ].filter(Boolean))];
   return {
     id: p.id,
-    name: p.name,
+    name: p.name || p.nickname || p.slug || fullName || '?',
+    nickname: p.nickname || p.slug || p.name || null,
+    slug: p.slug || null,
+    full_name: fullName,
+    aliases,
     role: p.role || null,
     image_url: p.image_url || null,
     nationality: p.nationality || null,
