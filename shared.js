@@ -1012,11 +1012,123 @@ function extractPicksInOrder(match) {
 }
 
 // ── UI HELPERS ────────────────────────────────────────────────────────────
+// Curated HLTV playerbodyshots for prominent Swedish CS2 players.
+// Match by normalized nickname or full name. PandaScore and GRID remain fallbacks.
+const PLAYER_PORTRAIT_OVERRIDES = Object.freeze({
+  // Linus "nilo" Bergman — https://www.hltv.org/player/20119/nilo
+  nilo: 'https://img-cdn.hltv.org/playerbodyshot/IGWheqS79gX17ME_wXcJQ9.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=124%2C4%2C467%2C467&s=39c537703bec058508c3fae19a795998&w=800',
+  linusbergman: 'https://img-cdn.hltv.org/playerbodyshot/IGWheqS79gX17ME_wXcJQ9.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=124%2C4%2C467%2C467&s=39c537703bec058508c3fae19a795998&w=800',
+
+  // Ludvig "Brollan" Brolin — https://www.hltv.org/player/13666/brollan
+  brollan: 'https://img-cdn.hltv.org/playerbodyshot/Ax8Hx2JrfVMJLl5kEdymUl.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=559b3a5da1ccf39ee2cd3b10e410ffb5&w=800',
+  ludvigbrolin: 'https://img-cdn.hltv.org/playerbodyshot/Ax8Hx2JrfVMJLl5kEdymUl.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=559b3a5da1ccf39ee2cd3b10e410ffb5&w=800',
+
+  // Linus "LNZ" Holtäng — https://www.hltv.org/player/19310/lnz
+  lnz: 'https://img-cdn.hltv.org/playerbodyshot/c7tcRMt0bkk12_yaIBZTLC.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=2f035efd620c9949561c086be960b846&w=800',
+  linusholtang: 'https://img-cdn.hltv.org/playerbodyshot/c7tcRMt0bkk12_yaIBZTLC.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=2f035efd620c9949561c086be960b846&w=800',
+
+  // Fredrik "REZ" Sterner — https://www.hltv.org/player/9278/rez
+  rez: 'https://img-cdn.hltv.org/playerbodyshot/g8udpK3NIkwYbp61VjwjGs.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=124%2C4%2C467%2C467&s=3237e70853c6c5301b3f2975ffe80a8e&w=800',
+  fredriksterner: 'https://img-cdn.hltv.org/playerbodyshot/g8udpK3NIkwYbp61VjwjGs.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=124%2C4%2C467%2C467&s=3237e70853c6c5301b3f2975ffe80a8e&w=800',
+
+  // Love "phzy" Smidebrant — https://www.hltv.org/player/16726/phzy
+  phzy: 'https://img-cdn.hltv.org/playerbodyshot/zWPONUFJMidvuAofTll0do.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=116%2C8%2C467%2C467&s=d8514d78f7777563e773d279e217fd95&w=800',
+  lovesmidebrant: 'https://img-cdn.hltv.org/playerbodyshot/zWPONUFJMidvuAofTll0do.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=116%2C8%2C467%2C467&s=d8514d78f7777563e773d279e217fd95&w=800',
+
+  // Adam "adamb" Ångström — https://www.hltv.org/player/20878/adamb
+  adamb: 'https://img-cdn.hltv.org/playerbodyshot/mMJGq_CfQFWFLk2Xw65yc4.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=117%2C8%2C467%2C467&s=94e3cdcd400eade0d39644d3cc7cd3ca&w=800',
+  adamangstrom: 'https://img-cdn.hltv.org/playerbodyshot/mMJGq_CfQFWFLk2Xw65yc4.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=117%2C8%2C467%2C467&s=94e3cdcd400eade0d39644d3cc7cd3ca&w=800',
+
+  // Simon "yxngstxr" Boije — https://www.hltv.org/player/22047/yxngstxr
+  yxngstxr: 'https://img-cdn.hltv.org/playerbodyshot/WV2uTiSn1pMmf_AQhCe2a8.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=128%2C8%2C467%2C467&s=3b780064aff1e5183af0c032ec931eee&w=800',
+  simonboije: 'https://img-cdn.hltv.org/playerbodyshot/WV2uTiSn1pMmf_AQhCe2a8.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=128%2C8%2C467%2C467&s=3b780064aff1e5183af0c032ec931eee&w=800',
+
+  // Tim "susp" Ångström — https://www.hltv.org/player/21163/susp
+  susp: 'https://img-cdn.hltv.org/playerbodyshot/DRPpsuNIwrqiO9-H_eVr1H.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=34796098a1a496a1a7d41d49640483e4&w=800',
+  timangstrom: 'https://img-cdn.hltv.org/playerbodyshot/DRPpsuNIwrqiO9-H_eVr1H.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=34796098a1a496a1a7d41d49640483e4&w=800',
+
+  // Alex "poiii" Nyholm Sundgren — https://www.hltv.org/player/23397/poiii
+  poiii: 'https://img-cdn.hltv.org/playerbodyshot/8Y3g49pP4E7IRONXkDEKlh.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=be06642231ee4ccd3cec67efaf249f69&w=800',
+  alexnyholmsundgren: 'https://img-cdn.hltv.org/playerbodyshot/8Y3g49pP4E7IRONXkDEKlh.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=be06642231ee4ccd3cec67efaf249f69&w=800',
+
+  // Freddy "KRIMZ" Johansson — https://www.hltv.org/player/7528/KRIMZ
+  krimz: 'https://img-cdn.hltv.org/playerbodyshot/WljeIWLalsjDGldRcRglgO.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=521eeb55ec8be152736177e217148729&w=800',
+  freddyjohansson: 'https://img-cdn.hltv.org/playerbodyshot/WljeIWLalsjDGldRcRglgO.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=521eeb55ec8be152736177e217148729&w=800',
+
+  // Jesper "JW" Wecksell — https://www.hltv.org/player/3849/JW
+  jw: 'https://img-cdn.hltv.org/playerbodyshot/XIhLIDzqnZwQcSyYJ3q1eG.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=128%2C8%2C455%2C455&s=e50c7c430563b9856bee7e5c13fb802d&w=800',
+  jesperwecksell: 'https://img-cdn.hltv.org/playerbodyshot/XIhLIDzqnZwQcSyYJ3q1eG.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=128%2C8%2C455%2C455&s=e50c7c430563b9856bee7e5c13fb802d&w=800',
+
+  // Kalle "Ro1f" Johansson — https://www.hltv.org/player/21012/ro1f
+  ro1f: 'https://img-cdn.hltv.org/playerbodyshot/a-6WgrxIAH2lqggByUSJnV.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=86e5c1dddddabc953ac1c2d3dd9aa96e&w=800',
+  kallejohansson: 'https://img-cdn.hltv.org/playerbodyshot/a-6WgrxIAH2lqggByUSJnV.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=86e5c1dddddabc953ac1c2d3dd9aa96e&w=800',
+
+  // Max "maxster" Jansson — https://www.hltv.org/player/20879/maxster
+  maxster: 'https://img-cdn.hltv.org/playerbodyshot/sjmB0EoaPV7wVXBSTBwBeh.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=fbebd52493529245379ec17de2dbb0e0&w=800',
+  maxjansson: 'https://img-cdn.hltv.org/playerbodyshot/sjmB0EoaPV7wVXBSTBwBeh.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C4%2C467%2C467&s=fbebd52493529245379ec17de2dbb0e0&w=800',
+
+  // Sebastian "dex" Samuelsson — https://www.hltv.org/player/22914/dex
+  dex: 'https://img-cdn.hltv.org/playerbodyshot/OaeEOxBDGamCXJZGaciTXf.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=709cf29d082db952ea0f7edc5b1e90fb&w=800',
+  sebastiansamuelsson: 'https://img-cdn.hltv.org/playerbodyshot/OaeEOxBDGamCXJZGaciTXf.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=709cf29d082db952ea0f7edc5b1e90fb&w=800',
+
+  // Simon "twist" Eliasson — https://www.hltv.org/player/7443/twist
+  twist: 'https://img-cdn.hltv.org/playerbodyshot/Uh_Y6I0YXH_1p9Fgb2ErPZ.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=117%2C4%2C467%2C467&s=6fc4057093fe463062a09d564ebe9dc8&w=800',
+  simoneliasson: 'https://img-cdn.hltv.org/playerbodyshot/Uh_Y6I0YXH_1p9Fgb2ErPZ.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=117%2C4%2C467%2C467&s=6fc4057093fe463062a09d564ebe9dc8&w=800',
+
+  // Jacob "jocab" Nerheden — https://www.hltv.org/player/22759/jocab
+  jocab: 'https://img-cdn.hltv.org/playerbodyshot/wkjMRERrMQg0YNb6r56oS4.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=124%2C4%2C467%2C467&s=fac4d531658f7ba7ddcf38cb4766b781&w=800',
+  jacobnerheden: 'https://img-cdn.hltv.org/playerbodyshot/wkjMRERrMQg0YNb6r56oS4.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=124%2C4%2C467%2C467&s=fac4d531658f7ba7ddcf38cb4766b781&w=800',
+
+  // Arvid "avid" Åberg — https://www.hltv.org/player/22860/avid
+  avid: 'https://img-cdn.hltv.org/playerbodyshot/683HgppoTiDxmFa3n3B-oz.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=fed2175c6677b432dd6145a9043fbaa9&w=800',
+  arvidaberg: 'https://img-cdn.hltv.org/playerbodyshot/683HgppoTiDxmFa3n3B-oz.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=fed2175c6677b432dd6145a9043fbaa9&w=800',
+
+  // Markus "upE" Johansson — https://www.hltv.org/player/22760/upe
+  upe: 'https://img-cdn.hltv.org/playerbodyshot/l4d-8lsIOh8IUJ1Mq94Sp_.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=9e7e9664fc15857c6ce0de82c9a1114d&w=800',
+  markusjohansson: 'https://img-cdn.hltv.org/playerbodyshot/l4d-8lsIOh8IUJ1Mq94Sp_.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=9e7e9664fc15857c6ce0de82c9a1114d&w=800',
+
+  // Sean "eraa" Knutsson — https://www.hltv.org/player/16487/eraa
+  eraa: 'https://img-cdn.hltv.org/playerbodyshot/gxNU-UfUNvMYTX1I5r-LhR.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=1636fbfba6d55da0a4d74851ed18b052&w=800',
+  seanknutsson: 'https://img-cdn.hltv.org/playerbodyshot/gxNU-UfUNvMYTX1I5r-LhR.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=1636fbfba6d55da0a4d74851ed18b052&w=800',
+
+  // Jonatan "bobeksde" Persson — https://www.hltv.org/player/21159/bobeksde
+  bobeksde: 'https://img-cdn.hltv.org/playerbodyshot/SVv4FrwXdboh5H15ID-rHa.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=58e5c59f6656463cbbdf5944b2c2981e&w=800',
+  jonatanpersson: 'https://img-cdn.hltv.org/playerbodyshot/SVv4FrwXdboh5H15ID-rHa.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=58e5c59f6656463cbbdf5944b2c2981e&w=800',
+
+  // Liam "MaiL09" Tügel — https://www.hltv.org/player/24083/mail09
+  mail09: 'https://img-cdn.hltv.org/playerbodyshot/14-4iwtJhTUQu3cUEjeuRB.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=2e7c1e7c5bc59e7d2b686c55bbddc2bc&w=800',
+  liamtugel: 'https://img-cdn.hltv.org/playerbodyshot/14-4iwtJhTUQu3cUEjeuRB.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=2e7c1e7c5bc59e7d2b686c55bbddc2bc&w=800',
+
+  // Olle "spooke" Grundström — https://www.hltv.org/player/19064/spooke
+  spooke: 'https://img-cdn.hltv.org/playerbodyshot/z6f-0GJ688EFA7nDUA2vu9.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=117%2C8%2C467%2C467&s=02a66aa92fe5f701bdceefde695a26c7&w=800',
+  ollegrundstrom: 'https://img-cdn.hltv.org/playerbodyshot/z6f-0GJ688EFA7nDUA2vu9.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=117%2C8%2C467%2C467&s=02a66aa92fe5f701bdceefde695a26c7&w=800',
+
+  // Ludvig "HEAP" Alonso — https://www.hltv.org/player/16029/HEAP
+  heap: 'https://img-cdn.hltv.org/playerbodyshot/feAAC1s_UrUm6ScWr2ayc-.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=afae88605a80cda3185594d9aedaa95a&w=800',
+  ludvigalonso: 'https://img-cdn.hltv.org/playerbodyshot/feAAC1s_UrUm6ScWr2ayc-.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=afae88605a80cda3185594d9aedaa95a&w=800',
+
+  // Tim "nawwk" Jonasson — https://www.hltv.org/player/13670/nawwk
+  nawwk: 'https://img-cdn.hltv.org/playerbodyshot/QgKkyUCEaGMEy23VMjeLcd.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=1257e1f0adca2243471985ee3e8f56f0&w=800',
+  timjonasson: 'https://img-cdn.hltv.org/playerbodyshot/QgKkyUCEaGMEy23VMjeLcd.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C0%2C467%2C467&s=1257e1f0adca2243471985ee3e8f56f0&w=800',
+
+  // Erik "ztr" Gustafsson — https://www.hltv.org/player/16486/ztr
+  ztr: 'https://img-cdn.hltv.org/playerbodyshot/A_JKmr0Jkdgs6SEkDF17cC.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=116%2C8%2C467%2C467&s=65e064d873fff13087328109334c1f7e&w=800',
+  erikgustafsson: 'https://img-cdn.hltv.org/playerbodyshot/A_JKmr0Jkdgs6SEkDF17cC.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=116%2C8%2C467%2C467&s=65e064d873fff13087328109334c1f7e&w=800',
+
+  // Casper "SHiNE" Wennerberg — https://www.hltv.org/player/19065/shine
+  shine: 'https://img-cdn.hltv.org/playerbodyshot/zWX5J6VR2GDkhMyP-iIGgh.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=57817c3ec3b0e0d1c4f1b388ef355c50&w=800',
+  casperwennerberg: 'https://img-cdn.hltv.org/playerbodyshot/zWX5J6VR2GDkhMyP-iIGgh.png?bg=3e4c54&h=800&ixlib=java-2.1.0&rect=121%2C8%2C467%2C467&s=57817c3ec3b0e0d1c4f1b388ef355c50&w=800',
+
+  // Leo "Wonder" Wänlund — https://www.hltv.org/player/23696/wonder
+  wonder: 'https://img-cdn.hltv.org/playerbodyshot/pQOq49IGDq-TkjLM2YHMzN.png?ixlib=java-2.1.0&s=81f3f40cb139694a48dbe162c09c920c&w=400',
+  leowanlund: 'https://img-cdn.hltv.org/playerbodyshot/pQOq49IGDq-TkjLM2YHMzN.png?ixlib=java-2.1.0&s=81f3f40cb139694a48dbe162c09c920c&w=400',
+});
+
 // Player portraits use PandaScore first and a scheduled GRID fallback.
 // If neither source has a photo (or both image URLs fail), show the player's
 // full in-game name rather than reducing it to initials.
 function playerPortrait(player, imageClass = 'w-full h-full object-contain') {
-  const name = String(player?.name || player?.full_name || '?').trim() || '?';
+  const name = String(player?.name || player?.nickname || player?.full_name || '?').trim() || '?';
   const escapeAttr = value => String(value || '').replace(/[&<>"']/g, ch => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[ch]);
@@ -1027,10 +1139,15 @@ function playerPortrait(player, imageClass = 'w-full h-full object-contain') {
       return url.protocol === 'https:' ? url.href : '';
     } catch (_) { return ''; }
   };
-  const primary = safeUrl(player?.image_url);
-  const fallback = safeUrl(player?.fallback_image_url);
-  const image = primary || fallback;
-  const backup = primary && fallback && primary !== fallback ? fallback : '';
+  const portraitKey = value => String(value || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const aliases = [player?.name, player?.nickname, player?.slug, player?.full_name]
+    .map(portraitKey).filter(Boolean);
+  const curated = safeUrl(aliases.map(key => PLAYER_PORTRAIT_OVERRIDES[key]).find(Boolean));
+  // Try curated photo first, then the provider photo, then the scheduled GRID photo.
+  const candidates = [...new Set([curated, player?.image_url, player?.fallback_image_url]
+    .map(safeUrl).filter(Boolean))];
+  const image = candidates.shift() || '';
   const wrapperClass = imageClass.replace(/\bobject-(contain|cover)\b/g, '').trim();
   // Tiny circular list avatars already have the full player name beside them;
   // keep their fallback clean instead of squeezing a word into a 32px circle.
@@ -1043,7 +1160,7 @@ function playerPortrait(player, imageClass = 'w-full h-full object-contain') {
         ? 'player-photo-name--medium'
         : 'player-photo-name--short';
   const img = image
-    ? `<img class="${escapeAttr(imageClass)} absolute inset-0" src="${escapeAttr(image)}" alt="${escapeAttr(name)}" loading="lazy" decoding="async" data-fallback="${escapeAttr(backup)}" onerror="if(this.dataset.fallback && this.dataset.fallbackTried !== '1'){this.dataset.fallbackTried='1';this.src=this.dataset.fallback;}else{this.style.display='none';this.nextElementSibling.classList.remove('hidden');}" />`
+    ? `<img class="${escapeAttr(imageClass)} absolute inset-0" src="${escapeAttr(image)}" alt="${escapeAttr(name)}" loading="lazy" decoding="async" data-fallbacks="${escapeAttr(candidates.join('|'))}" onerror="const f=(this.dataset.fallbacks||'').split('|').filter(Boolean);if(f.length){this.dataset.fallbacks=f.slice(1).join('|');this.src=f[0];}else{this.style.display='none';this.nextElementSibling.classList.remove('hidden');}" />`
     : '';
   const fallbackName = compactAvatar ? '' : `<span class="${nameSizeClass}">${escapeAttr(name)}</span>`;
   return `<div class="player-portrait-frame relative overflow-hidden ${escapeAttr(wrapperClass)}" aria-label="${escapeAttr(name)}">${img}<div class="player-photo-placeholder absolute inset-0 flex items-center justify-center ${image ? 'hidden' : ''}" aria-hidden="true">${fallbackName}</div></div>`;
