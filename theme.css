@@ -1165,16 +1165,49 @@ footer { margin-top: 44px !important; }
   width: 100%;
   height: 100%;
 }
+/* Square provider images become circular headshots, not hard-edged tiles. */
+.player-card .player-portrait-frame > img,
+.player-card .player-photo-placeholder {
+  position: absolute;
+  inset: auto !important;
+  top: 50% !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: 202px !important;
+  height: 202px !important;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 16px);
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255,255,255,.17);
+  border-radius: 50%;
+  box-shadow: 0 10px 24px rgba(0,0,0,.27), 0 0 0 5px rgba(255,255,255,.035);
+}
 .player-card .player-portrait-frame > img {
-  width: 100%;
-  height: 100%;
-  padding: 5px 0 0;
-  object-fit: contain !important;
-  object-position: center bottom !important;
-  filter: drop-shadow(0 8px 14px rgba(0,0,0,.30));
+  padding: 0 !important;
+  object-fit: cover !important;
+  object-position: center 28% !important;
+  filter: none;
 }
 .player-card .player-photo-placeholder {
   padding: 14px;
+  overflow: hidden;
+}
+/* Podium portraits get a quiet ring that matches their card finish. */
+.player-card.rank-gold .player-portrait-frame > img,
+.player-card.rank-gold .player-photo-placeholder {
+  border-color: rgba(255,225,112,.78);
+  box-shadow: 0 10px 24px rgba(0,0,0,.28), 0 0 0 5px rgba(255,225,112,.09);
+}
+.player-card.rank-silver .player-portrait-frame > img,
+.player-card.rank-silver .player-photo-placeholder {
+  border-color: rgba(224,234,244,.82);
+  box-shadow: 0 10px 24px rgba(0,0,0,.28), 0 0 0 5px rgba(224,234,244,.09);
+}
+.player-card.rank-bronze .player-portrait-frame > img,
+.player-card.rank-bronze .player-photo-placeholder {
+  border-color: rgba(234,172,123,.82);
+  box-shadow: 0 10px 24px rgba(0,0,0,.28), 0 0 0 5px rgba(234,172,123,.09);
 }
 .player-card .player-card-body {
   display: flex;
@@ -1254,9 +1287,13 @@ footer { margin-top: 44px !important; }
 }
 @media (min-width: 1024px) {
   .player-card .player-portrait { height: 226px !important; flex-basis: 226px; }
+  .player-card .player-portrait-frame > img,
+  .player-card .player-photo-placeholder { width: 210px !important; height: 210px !important; }
 }
 @media (max-width: 639px) {
   .player-card .player-portrait { height: 210px !important; flex-basis: 210px; }
+  .player-card .player-portrait-frame > img,
+  .player-card .player-photo-placeholder { width: 192px !important; height: 192px !important; }
   .player-card .player-card-body { padding: 13px; }
   .player-card .player-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 }
