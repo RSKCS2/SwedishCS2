@@ -742,6 +742,15 @@ function timeAgo(dateStr) {
   return `${days}d ago`;
 }
 
+function hasUsablePlayerStatRow(row) {
+  // A row with all-zero core stats is a placeholder, not a played map.
+  // Never let one qualify a player or distort the leaderboard's prior.
+  return ['kills', 'deaths', 'adr', 'headshots'].some(field => {
+    const value = Number(row?.[field]);
+    return Number.isFinite(value) && value > 0;
+  });
+}
+
 function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
   // IDs from PandaScore and GRID are not guaranteed to be the same. Keep a
   // strict current-roster ID map, then fall back to an unambiguous player
@@ -768,6 +777,8 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
 
   const agg = {};
   (rows || []).forEach(r => {
+    if (!hasUsablePlayerStatRow(r)) return;
+
     // When a period is selected, undated or invalid rows cannot be assigned
     // safely to that period, so exclude them instead of leaking old stats in.
     if (cutoff) {
@@ -790,7 +801,7 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
     const a = agg[pid];
     a.kills += Number(r.kills) || 0;
     a.deaths += Number(r.deaths) || 0;
-    if (r.adr != null && Number.isFinite(Number(r.adr))) {
+    if (r.adr != null && Number.isFinite(Number(r.adr)) && Number(r.adr) > 0) {
       a.adrSum += Number(r.adr);
       a.adrCount++;
     }
