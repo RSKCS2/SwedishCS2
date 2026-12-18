@@ -253,9 +253,9 @@ let _sweLoaded   = false;
 async function ensureSwedishData() {
   if (_sweLoaded) return;
 
-  const CACHE_KEY = 'swe_players_v3';
+  const CACHE_KEY = 'swe_players_v4';
   const cached = cacheGet(CACHE_KEY, 6 * 60 * 60 * 1000);
-  const stale = cacheGet(CACHE_KEY) || cacheGet('swe_players_v2');
+  const stale = cacheGet(CACHE_KEY) || cacheGet('swe_players_v3') || cacheGet('swe_players_v2');
   if (cached?.players?.length) {
     _sweTeamData = cached.teams || {};
     _swePlayers = cached.players || [];
