@@ -3409,17 +3409,45 @@ async function handleFetch(request, env) {
       }).filter(Boolean)
     );
     const trackedRoster = await getTrackedSwedishPlayerIdentities(env);
-    const missingStatsPlayers = trackedRoster.players
-      .filter(player => {
-        const aliases = [
-          player?.name, player?.nickname, player?.slug, player?.full_name,
-          ...(Array.isArray(player?.aliases) ? player.aliases : []),
-        ].map(normPlayerName).filter(Boolean);
-        const hasId = player?.id != null && statsRowsLast90Days.some(row => String(row?.player_id) === String(player.id));
-        const hasName = aliases.some(alias => statsPlayerKeys.has(`name:${alias}`));
-        return !hasId && !hasName;
-      })
-      .map(player => player?.name || player?.nickname || player?.slug || String(player?.id || '?'))
+    const validMapsByIdentity = new Map();
+    for (const row of statsRowsLast90Days) {
+      if (!hasUsablePlayerStatRow(row)) continue;
+      const mapIdentity = row?.game_id != null
+        ? String(row.game_id)
+        : [row?.match_id || '', row?.map || '', row?.date || ''].join('|');
+      if (!mapIdentity.replace(/\|/g, '')) continue;
+      const identities = [];
+      if (row?.player_id != null) identities.push(`id:${row.player_id}`);
+      if (row?.player_name) identities.push(`name:${normPlayerName(row.player_name)}`);
+      for (const identity of identities) {
+        if (!validMapsByIdentity.has(identity)) validMapsByIdentity.set(identity, new Set());
+        validMapsByIdentity.get(identity).add(mapIdentity);
+      }
+    }
+
+    const playerMapCoverage = trackedRoster.players.map(player => {
+      const aliases = [
+        player?.name, player?.nickname, player?.slug, player?.full_name,
+        ...(Array.isArray(player?.aliases) ? player.aliases : []),
+      ].map(normPlayerName).filter(Boolean);
+      const maps = new Set();
+      if (player?.id != null) {
+        for (const mapId of validMapsByIdentity.get(`id:${player.id}`) || []) maps.add(mapId);
+      }
+      for (const alias of aliases) {
+        for (const mapId of validMapsByIdentity.get(`name:${alias}`) || []) maps.add(mapId);
+      }
+      return {
+        name: player?.name || player?.nickname || player?.slug || String(player?.id || '?'),
+        validMaps: maps.size,
+      };
+    });
+    const missingStatsPlayers = playerMapCoverage
+      .filter(player => player.validMaps === 0)
+      .map(player => player.name)
+      .slice(0, 40);
+    const playersBelowRankMinimum = playerMapCoverage
+      .filter(player => player.validMaps > 0 && player.validMaps < 3)
       .slice(0, 40);
 
     let statsMigrationVersion = null;
@@ -3452,6 +3480,7 @@ async function handleFetch(request, env) {
         playersWithRowsLast90Days: statsPlayerKeys.size,
         trackedPlayers: trackedRoster.players.length,
         missingStatsPlayers,
+        playersBelowRankMinimum,
         latestWeek: latestStatsWeek,
         latestWeekRows: latestStatsRows.length,
         migrationVersion: statsMigrationVersion,
