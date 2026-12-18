@@ -653,7 +653,7 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  const CACHE_VERSION = 'v9';
+  const CACHE_VERSION = 'v10';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
@@ -773,7 +773,8 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
   (players || []).forEach(p => {
     if (p?.id == null) return;
     currentIds.set(String(p.id), p.id);
-    [p.name, p.nickname, p.slug, p.full_name].forEach(alias => addPlayerAlias(alias, p.id));
+    [p.name, p.nickname, p.slug, p.full_name, ...(Array.isArray(p.aliases) ? p.aliases : [])]
+      .forEach(alias => addPlayerAlias(alias, p.id));
   });
 
   const agg = {};
