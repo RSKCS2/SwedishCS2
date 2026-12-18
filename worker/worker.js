@@ -1478,6 +1478,8 @@ function extractFinishedGames(matches) {
       out.push({
         gameId:  g.id,
         matchId: m.id,
+        complete: g.complete ?? null,
+        detailedStats: g.detailed_stats ?? m.detailed_stats ?? null,
         mapName: g.map?.name || null,
         // Fallback correlation key for the GRID lookup when mapName is
         // missing (see fetchGridPlayerRows): PandaScore's games array and
@@ -1567,7 +1569,7 @@ function extractPandaPlayerRows(game, meta) {
   const seen = new Set();
   for (const { entry: gp, team } of entries) {
     const player = gp?.player || gp?.participant || {};
-    const playerId = player.id ?? gp?.player_id ?? null;
+    const playerId = player.id ?? gp?.player_id ?? (gp?.player ? null : gp?.id ?? null);
     const playerName = player.nickname || player.name || player.slug ||
       gp?.nickname || gp?.player_name || gp?.name || null;
     if (playerId == null && !playerName) continue;
@@ -1653,28 +1655,43 @@ function mergeProviderPlayerRows(primaryRows, supplementRows) {
 }
 
 async function fetchPandaGameStats(meta, token) {
-  // Stats are collected per map/game. Fetching /matches/{matchId}/players/stats
-  // here returned match-level totals for every map and did not correspond to
-  // the map being processed. PandaScore's /games/{gameId} endpoint returns the
-  // completed game's detailed stats and exposes its complete/detailed_stats
-  // readiness flags.
-  const res = await fetchUpstream(
-    `${PANDA_BASE}/csgo/games/${meta.gameId}`,
-    { headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' } }
+  const headers = { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' };
+  let complete = meta.complete;
+  let detailedStats = meta.detailedStats;
+
+  // Newer history snapshots include these flags. Older persisted history
+  // predates them, so retrieve the game metadata once before fetching players.
+  if (complete == null || detailedStats == null) {
+    const metaResponse = await fetchUpstream(
+      `${PANDA_BASE}/csgo/games/${meta.gameId}`,
+      { headers }
+    );
+    if (!metaResponse.ok) {
+      console.warn(`PandaScore game metadata ${meta.gameId} failed: ${metaResponse.status}`);
+      return null;
+    }
+    const game = await metaResponse.json();
+    complete = game?.complete;
+    detailedStats = game?.detailed_stats;
+  }
+
+  // PandaScore says post-game stats are final only once complete=true.
+  if (complete !== true || detailedStats === false) {
+    console.warn(`PandaScore game ${meta.gameId} is not ready/covered for detailed stats (complete=${complete}, detailed_stats=${detailedStats}); using GRID fallback`);
+    return null;
+  }
+
+  // The actual player-performance payload is on /games/{game_id}/players.
+  // /games/{game_id} alone is metadata and does not provide this stat list.
+  const statsResponse = await fetchUpstream(
+    `${PANDA_BASE}/csgo/games/${meta.gameId}/players`,
+    { headers }
   );
-  if (!res.ok) {
-    console.warn(`PandaScore game ${meta.gameId} detailed stats failed: ${res.status}`);
+  if (!statsResponse.ok) {
+    console.warn(`PandaScore game ${meta.gameId} player stats failed: ${statsResponse.status}`);
     return null;
   }
-  const game = await res.json();
-  // PandaScore's own readiness contract: a finished game is safe to consume
-  // only after complete=true. A false/missing detailed_stats flag means no
-  // post-game player line is promised for this game.
-  if (game?.complete !== true || game?.detailed_stats === false) {
-    console.warn(`PandaScore game ${meta.gameId} is not ready for detailed stats (complete=${game?.complete}, detailed_stats=${game?.detailed_stats}); using GRID fallback`);
-    return null;
-  }
-  return game;
+  return statsResponse.json();
 }
 
 async function resolveGridPlayerId(name, teamId, env) {
@@ -1972,7 +1989,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v9-game-level-stats-parser';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v10-game-players-endpoint';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
@@ -2335,10 +2352,13 @@ function compactMatch(m) {
     winner: m.winner ? { id: m.winner.id } : null,
     opponents: (m.opponents || []).map(opp),
     results: (m.results || []).map(r => ({ team_id: r.team_id, score: r.score })),
+    detailed_stats: m.detailed_stats ?? null,
     games: (m.games || []).map(g => ({
       id: g.id,
       status: g.status || null,
       finished: !!g.finished,
+      complete: g.complete ?? null,
+      detailed_stats: g.detailed_stats ?? null,
       position: g.position ?? null,
       map: g.map ? { name: g.map.name } : null,
       winner: g.winner ? { id: g.winner.id } : null,
