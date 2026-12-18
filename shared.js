@@ -653,13 +653,21 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  const CACHE_VERSION = 'v4';
+  // v5 intentionally refreshes the bundled snapshot after the player-page
+  // portrait update. Keep prior versions as a last-known-good fallback so a
+  // temporary Worker/KV issue never wipes the numbers from existing visitors.
+  const CACHE_VERSION = 'v5';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
 
   let rows = cacheGet(STATS_KEY) || [];
-  const staleRows = rows.length ? rows : (cacheGet('swe_player_stats_v3') || cacheGet('swe_player_stats_v2') || cacheGet('swe_player_stats_v1') || []);
+  const staleRows = rows.length ? rows : (
+    cacheGet('swe_player_stats_v4') ||
+    cacheGet('swe_player_stats_v3') ||
+    cacheGet('swe_player_stats_v2') ||
+    cacheGet('swe_player_stats_v1') || []
+  );
   if (!rows.length && staleRows.length) rows = staleRows;
 
   const lastFetch = parseInt(localStorage.getItem(STATS_FETCH_KEY) || '0', 10);
