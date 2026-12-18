@@ -653,7 +653,7 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  const CACHE_VERSION = 'v10';
+  const CACHE_VERSION = 'v11';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
@@ -665,6 +665,9 @@ async function ensurePlayerGameStats() {
   // An empty array is truthy in JavaScript. Do not let an empty newer cache
   // hide an older, populated snapshot: use the first valid non-empty cache.
   const staleRows = rows.length ? rows : [
+    cacheGet('swe_player_stats_v9'),
+    cacheGet('swe_player_stats_v8'),
+    cacheGet('swe_player_stats_v7'),
     cacheGet('swe_player_stats_v6'),
     cacheGet('swe_player_stats_v5'),
     cacheGet('swe_player_stats_v4'),
