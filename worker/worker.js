@@ -1492,10 +1492,12 @@ function extractPandaPlayerRows(game, meta) {
       player_id:  playerId,
       player_name: playerName,
       team_id:    gp.team_id ?? gp.team?.id ?? null,
-      kills:      stats.kills ?? 0,
-      deaths:     stats.deaths ?? 0,
-      assists:    stats.assists ?? 0,
-      headshots:  stats.headshots ?? 0,
+      // Keep missing fields null so the collector can distinguish an
+      // unavailable stats response from a genuine zero in one category.
+      kills:      stats.kills ?? null,
+      deaths:     stats.deaths ?? null,
+      assists:    stats.assists ?? null,
+      headshots:  stats.headshots ?? null,
       adr:        stats.adr ?? stats.damage_per_round ?? null,
       map:        meta.mapName,
       date:       meta.date,
@@ -1650,9 +1652,9 @@ async function fetchGridPlayerRows(meta, token, env, getSeriesListForDate) {
           player_id:    playerId,
           player_name:  p.name,
           team_id:      teamObj?.id ?? null,
-          kills:        p.kills ?? 0,
-          deaths:       p.deaths ?? 0,
-          assists:      p.killAssistsGiven ?? 0,
+          kills:        p.kills ?? null,
+          deaths:       p.deaths ?? null,
+          assists:      p.killAssistsGiven ?? null,
           headshots:    p.headshots ?? null,
           adr:          roundsPlayed > 0 && p.damageDealt != null ? +(p.damageDealt / roundsPlayed).toFixed(1) : null,
           // These three are only ever populated on GRID-sourced rows - the
@@ -1814,6 +1816,15 @@ const STATS_MAX_ATTEMPTS = 5; // after this many failed cron ticks, stop retryin
 // bucket. Per-game progress lives in sstate_w{week}. The old single queue
 // and single stats blob (getStatsQueue, enqueueFinishedGames, ...) are kept
 // above but are no longer used.
+function hasUsablePlayerStatRow(row) {
+  // A map with zero/missing kills, deaths, ADR and headshots is a placeholder,
+  // not a real player stat line. Keep it out of storage and the leaderboard.
+  return ['kills', 'deaths', 'adr', 'headshots'].some(field => {
+    const value = Number(row?.[field]);
+    return Number.isFinite(value) && value > 0;
+  });
+}
+
 function compactStatsRow(r) {
   const out = {
     game_id: r.game_id ?? null,
@@ -1821,16 +1832,13 @@ function compactStatsRow(r) {
     player_id: r.player_id ?? null,
     team_id: r.team_id ?? null,
     map: r.map ?? null,
-    kills: r.kills ?? 0,
-    deaths: r.deaths ?? 0,
-    assists: r.assists ?? 0,
     date: r.date,
     source: r.source,
   };
-  if (r.player_id == null && r.player_name) out.player_name = r.player_name;
-  if (r.player_id != null && r.player_name) out.player_name = r.player_name;
-  if (r.headshots != null) out.headshots = r.headshots;
-  if (r.adr != null) out.adr = r.adr;
+  if (r.player_name) out.player_name = r.player_name;
+  for (const field of ['kills', 'deaths', 'assists', 'headshots', 'adr']) {
+    if (r[field] != null && Number.isFinite(Number(r[field]))) out[field] = Number(r[field]);
+  }
   if (r.first_kill) out.first_kill = true;
   if (r.multikills?.length) out.multikills = r.multikills;
   return out;
@@ -1878,13 +1886,14 @@ async function processStatsQueue(env) {
       rows = await fetchGridPlayerRows(meta, env.GRID_TOKEN, env, getSeriesListForDate);
     }
 
-    if (rows.length) {
+    const usableRows = rows.filter(hasUsablePlayerStatRow);
+    if (usableRows.length) {
       delete st.fail[meta.gameId];
       const teamIsSwe = tid =>
         String(tid) === String(meta.t1?.id) ? isSwe(meta.t1)
         : String(tid) === String(meta.t2?.id) ? isSwe(meta.t2)
         : sweIds.has(String(tid));
-      const keep = rows
+      const keep = usableRows
         .filter(r => r.team_id == null || teamIsSwe(r.team_id))
         .map(r => compactStatsRow({ ...r, game_id: r.game_id ?? meta.gameId, match_id: r.match_id ?? meta.matchId }));
       if (keep.length) {
@@ -1897,6 +1906,9 @@ async function processStatsQueue(env) {
         st.done.push(meta.gameId);
       }
       continue;
+    }
+    if (rows.length) {
+      console.warn(`[STATS] Ignoring ${rows.length} placeholder rows with no measurable player stats for game ${meta.gameId}; will retry`);
     }
 
     const attempts = (st.fail[meta.gameId] || 0) + 1;
