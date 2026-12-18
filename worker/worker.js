@@ -1728,76 +1728,82 @@ async function updateSeasonTotals(seriesState, meta, env) {
   for (const [k, v] of Object.entries(totals)) _seasonAcc.set(k, v);
 }
 
-// ── ONE-TIME STATS REQUEUE MIGRATION ───────────────────────────────────────
-// Every game currently sitting in KV_STATS_DONE with no matching rows in
-// KV_PLAYER_STATS got marked done because of the GamePlayerState interface
-// bug (headshots/damageDealt selected without the GamePlayerStateCs2
-// fragment - see QUERY_SERIES_STATE_PLAYERS), which made every GRID stats
-// query fail validation and PandaScore was returning 403s at the same time.
-// Those games exhausted STATS_MAX_ATTEMPTS and got permanently parked in
-// "done" despite never having a real chance under a working query. This
-// migration runs once (guarded by KV_STATS_MIGRATION) after deploying the
-// fix: it re-extracts every finished game from the currently cached match
-// history and re-queues whichever ones aren't already queued, with a clean
-// zero-attempts count, then clears KV_STATS_DONE so nothing blocks them.
-// Games that have aged out of KV_HISTORY_DATA entirely can't be recovered
-// this way, but mergeHistoryData() never evicts entries, so in practice
-// this should catch everything the bug ever touched.
-const STATS_MIGRATION_VERSION = 'grid-stale-queue-metadata-fix-2026-08-27';
+// ── ONE-TIME SHARDED STATS PROGRESS REQUEUE ─────────────────────────────
+// Older GRID query failures could mark recent games as handled even though
+// no player rows were written. The old repair helper targeted the retired
+// single-blob queue and was never called by the current scheduled pipeline.
+// The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
+// stats_w{week}; reopen those current per-week progress records exactly once.
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v1';
 
 async function maybeRequeueStatsAfterFix(env) {
-  try {
-    const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
-    if (current === STATS_MIGRATION_VERSION) return { ran: false };
+  const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
+  if (current === STATS_MIGRATION_VERSION) return { ran: false };
 
-    let matches = [];
-    try {
-      matches = JSON.parse(await env.MATCH_DATA.get(KV_HISTORY_DATA) || '[]');
-    } catch (_) {}
-
-    const finished = extractFinishedGames(matches);
-    const freshByGameId = new Map(finished.map(g => [g.gameId, g]));
-    const queue = await getStatsQueue(env);
-
-    // Rebuild metadata for every game already sitting in the queue, not
-    // just games that aren't queued yet. The previous version of this
-    // migration only added missing games and left existing queue entries
-    // untouched ("leave its attempts count alone"), which sounded safe but
-    // meant every game queued before the sequenceNumber idx+1 fallback
-    // existed kept its stale mapName: null / sequenceNumber: undefined
-    // forever - exactly what's been making fetchGridPlayerRows's map
-    // lookup fail for nearly the entire queue even after the GRID query
-    // fragment fix went live. A fresh re-extraction of the same gameId
-    // always produces a defined sequenceNumber, so swap it in wherever the
-    // cached history still has the game, keeping only the attempts count.
-    let rebuilt = 0;
-    const rebuiltQueue = queue.map(q => {
-      const fresh = freshByGameId.get(q.gameId);
-      if (!fresh) return q; // no longer in cached history - leave as-is
-      if (fresh.mapName === q.mapName && fresh.sequenceNumber === q.sequenceNumber) return q;
-      rebuilt++;
-      return { ...fresh, attempts: q.attempts || 0 };
-    });
-
-    const queuedIds = new Set(rebuiltQueue.map(q => q.gameId));
-    let added = 0;
-    finished.forEach(g => {
-      if (queuedIds.has(g.gameId)) return;
-      rebuiltQueue.push(g);
-      queuedIds.add(g.gameId);
-      added++;
-    });
-    rebuiltQueue.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-
-    await safePut(env, KV_STATS_QUEUE, JSON.stringify(rebuiltQueue));
-    await safePut(env, KV_STATS_DONE, JSON.stringify([]));
-    await safePut(env, KV_STATS_MIGRATION, STATS_MIGRATION_VERSION);
-    console.log(`[STATS] One-time requeue: ${added} games newly added, ${rebuilt} stale queue entries rebuilt with fresh metadata, done set cleared`);
-    return { ran: true, added, rebuilt };
-  } catch (e) {
-    console.error(`[STATS] Requeue migration failed: ${e.message}`);
-    return { ran: false, error: e.message };
+  const historyRaw = await env.MATCH_DATA.get(KV_HIST_WEEKS);
+  let historyWeeks = [];
+  if (historyRaw) {
+    historyWeeks = JSON.parse(historyRaw);
+    if (!Array.isArray(historyWeeks)) throw new Error('History week index is not an array; refusing stats migration');
   }
+
+  const now = Date.now();
+  const recentWeeks = [...new Set(historyWeeks
+    .map(Number)
+    .filter(Number.isInteger)
+    .filter(wk => (wk + 1) * WEEK_MS >= now - STATS_MAX_AGE_MS && wk * WEEK_MS <= now + WEEK_MS))]
+    .sort((a, b) => b - a);
+  const recentSet = new Set(recentWeeks.map(String));
+
+  let reopenedStates = 0;
+  for (const wk of recentWeeks) {
+    const key = SSTATE_W + wk;
+    let previous;
+    try {
+      previous = await env.MATCH_DATA.get(key);
+    } catch (err) {
+      throw new Error(`Could not read stats progress for week ${wk}: ${err.message}`);
+    }
+    if (!previous) continue;
+
+    let needsReset = true;
+    try {
+      const state = JSON.parse(previous);
+      const done = Array.isArray(state?.done) ? state.done : [];
+      const fail = state?.fail && typeof state.fail === 'object' ? state.fail : {};
+      needsReset = done.length > 0 || Object.keys(fail).length > 0;
+    } catch (_) {
+      // A malformed progress shard must not permanently block its week.
+      needsReset = true;
+    }
+
+    if (needsReset) {
+      if (!(await safePut(env, key, JSON.stringify({ done: [], fail: {} })))) {
+        throw new Error(`Could not reopen stats progress for week ${wk}`);
+      }
+      reopenedStates++;
+    }
+  }
+
+  const completeRaw = await env.MATCH_DATA.get(KV_STATS_COMPLETE);
+  let completeWeeks = [];
+  if (completeRaw) {
+    completeWeeks = JSON.parse(completeRaw);
+    if (!Array.isArray(completeWeeks)) throw new Error('Stats complete index is not an array; refusing stats migration');
+  }
+  const remainingComplete = completeWeeks.filter(wk => !recentSet.has(String(wk)));
+  if (remainingComplete.length !== completeWeeks.length) {
+    if (!(await safePut(env, KV_STATS_COMPLETE, JSON.stringify(remainingComplete)))) {
+      throw new Error('Could not reopen completed recent stats weeks');
+    }
+  }
+
+  if (!(await safePut(env, KV_STATS_MIGRATION, STATS_MIGRATION_VERSION))) {
+    throw new Error('Could not persist stats migration version');
+  }
+
+  console.log(`[STATS] Reopened ${recentWeeks.length} recent history weeks (${reopenedStates} progress shards reset); existing stats rows retained and will be safely merged`);
+  return { ran: true, weeks: recentWeeks.length, reopenedStates };
 }
 
 const STATS_MAX_ATTEMPTS = 5; // after this many failed cron ticks, stop retrying and mark the game done
@@ -1831,6 +1837,10 @@ function compactStatsRow(r) {
 }
 
 async function processStatsQueue(env) {
+  // Repair any recent weeks previously marked done without player-stat rows.
+  // The migration is versioned and runs only once before normal processing.
+  await maybeRequeueStatsAfterFix(env);
+
   _rosterIdCache.clear();
   _gridStateCache.clear();
   _seasonAcc.clear();
