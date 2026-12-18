@@ -74,7 +74,7 @@ All routes except `POST /session` require a valid `X-Session-Token` and the allo
 
 The Worker rotates bounded jobs so expensive work does not run on every three-minute tick. Live data is refreshed frequently; history backfill, player stats, roster rotation and Fragbite news have their own schedule slots. KV data is written only when it changes where practical.
 
-The public `/health` route exposes only the last scheduled-job heartbeat, job name/result and cached live-match counts, so Cron can be checked without a browser session. The authenticated `/status` route additionally reports source status, player bootstrap state, history/stat week counts and cache ages. Neither route makes provider requests.
+The public `/health` route exposes the last scheduled-job heartbeat, job name/result, cached live-match counts and player-stat coverage (`playerStats.weeks`, `latestWeek` and `latestWeekRows`), so Cron and the stats feed can be checked without a browser session. The authenticated `/status` route additionally reports source status, player bootstrap state, history/stat week counts and cache ages. Neither route makes provider requests.
 
 Browser pages use bundled KV read routes for players, history, player stats and team rosters. The homepage polls one `/csgo/live-snapshot` route instead of making a separate Worker request for each match/GRID series. These routes only read cached KV data; provider refreshes remain scheduled.
 
