@@ -1817,12 +1817,13 @@ const STATS_MAX_ATTEMPTS = 5; // after this many failed cron ticks, stop retryin
 // and single stats blob (getStatsQueue, enqueueFinishedGames, ...) are kept
 // above but are no longer used.
 function hasUsablePlayerStatRow(row) {
-  // A map with zero/missing kills, deaths, ADR and headshots is a placeholder,
-  // not a real player stat line. Keep it out of storage and the leaderboard.
-  return ['kills', 'deaths'].some(field => {
-    const value = Number(row?.[field]);
-    return Number.isFinite(value) && value > 0;
-  });
+  // A usable CS2 map row must report both core counters. A missing field is
+  // not a zero: partial/empty provider payloads must not qualify a player.
+  if (row?.kills == null || row?.deaths == null) return false;
+  const kills = Number(row.kills);
+  const deaths = Number(row.deaths);
+  return Number.isFinite(kills) && Number.isFinite(deaths) &&
+    kills >= 0 && deaths >= 0 && (kills > 0 || deaths > 0);
 }
 
 function compactStatsRow(r) {
