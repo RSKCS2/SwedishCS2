@@ -89,7 +89,7 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=7"></script>
+<script src="shared.js?v=8"></script>
 <script>
 const LIVE_TTL     = 2 * 60 * 1000;
 const UPCOMING_TTL = 5   * 60 * 1000;
@@ -119,6 +119,7 @@ async function loadNews() {
 
 let historyMatches = [];
 let playerStatRows = [];
+let playerTeamTierMap = {};
 
 async function fetchMatches() {
   try {
@@ -126,16 +127,13 @@ async function fetchMatches() {
 
     const historyP = ensureMatchHistory().catch(e => { console.warn('[SWE] History unavailable for H2H:', e); return []; });
     const statsP = ensurePlayerGameStats().catch(e => { console.warn('[SWE] Player stats unavailable for sidebar:', e); return []; });
+    const valveP = fetchValveStandings('global').catch(e => { console.warn('[SWE] Valve standings unavailable for player tiers:', e); return []; });
 
-    statsP.then(stats => {
-      playerStatRows = stats || [];
-      renderSidebar();
-    });
-
-    const [snapshot, history, statRows] = await Promise.all([
+    const [snapshot, history, statRows, globalStandings] = await Promise.all([
       pandaFetch('/csgo/live-snapshot', { bypassGuard: true }),
       historyP,
       statsP,
+      valveP,
     ]);
     if (!snapshot || !Array.isArray(snapshot.running) || !Array.isArray(snapshot.upcoming)) {
       throw new Error('Live snapshot endpoint returned an invalid response');
@@ -143,6 +141,11 @@ async function fetchMatches() {
 
     historyMatches = history || [];
     playerStatRows = statRows || [];
+    playerTeamTierMap = buildPlayerTeamTierMap(
+      getSwedishPlayers().filter(p => p.current_team).map(p => p.current_team),
+      globalStandings || []
+    );
+    renderSidebar();
 
     const sweRunning = snapshot.running.filter(hasSweTeam);
     const sweUpcoming = snapshot.upcoming.filter(hasSweTeam);
@@ -330,15 +333,15 @@ function renderUpcomingCard(match) {
   </article>`;
 }
 
-// "Top Players · 90 Days" uses the same individual performance formula
-// and 3-map qualification rule as the Players leaderboard.
+// "Top Players · 90 Days" uses the same team-tier-first ordering, individual
+// performance score and 3-map qualification rule as the Players leaderboard.
 function renderSidebar() {
   const { start, end } = computePeriodRange('3m');
   const statMap = playerStatRows.length
     ? buildPlayerStatProfiles(playerStatRows, start, getSwedishPlayers(), end)
     : {};
 
-  const players = rankPlayersByRating(getSwedishPlayers(), statMap)
+  const players = rankPlayersByRating(getSwedishPlayers(), statMap, playerTeamTierMap)
     .filter(p => playerRating(statMap[p.id]) != null)
     .slice(0, 5);
 
@@ -350,7 +353,7 @@ function renderSidebar() {
         ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-8 h-8 rounded-full object-cover bg-surface-container-highest')}
         <div class="flex-1 min-w-0">
           <div class="font-bold text-sm truncate">${p.name || '?'}</div>
-          <div class="font-metadata text-metadata text-on-surface-variant/70 truncate">${p.current_team?.name || 'Free agent'}</div>
+          <div class="font-metadata text-metadata text-on-surface-variant/70 truncate">${p.current_team?.name || 'Free agent'} · TIER ${p.current_team ? (playerTeamTierMap[p.current_team.id] || 5) : 5}</div>
           <div class="font-label-caps text-label-caps text-swedish-gold/90 mt-0.5">${playerRating(s).toFixed(1)} RATING · ${s.kd_ratio?.toFixed(2) ?? '—'} K/D · ${s.adr ?? '—'} ADR</div>
         </div>
       </li>`;

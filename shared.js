@@ -777,10 +777,10 @@ function normPlayerNameFE(name) {
 }
 
 // ── PLAYER LEADERBOARD RATING ────────────────────────────────────────────
-// Keep the method deliberately simple and independent of team reputation:
-// 60% K/D + 40% ADR. Scores are pulled toward a neutral baseline for small
-// samples, rather than multiplying the entire score by maps played. A player
-// needs at least 3 maps in the selected period to receive a leaderboard rank.
+// Team tier is the primary ranking group (derived from Valve global ranks).
+// Within each tier, individual performance is scored 60% K/D + 40% ADR.
+// Scores are pulled toward a neutral baseline for small samples rather than
+// multiplying the entire score by map count. Three maps are required to rank.
 const PLAYER_RATING_MIN_MAPS = 3;
 const PLAYER_RATING_PRIOR_MAPS = 5;
 const PLAYER_RATING_BASELINE_KD = 1.0;
@@ -788,6 +788,38 @@ const PLAYER_RATING_BASELINE_ADR = 80;
 const PLAYER_RATING_KD_WEIGHT = 0.6;
 const PLAYER_RATING_ADR_WEIGHT = 0.4;
 const PLAYER_RATING_KD_CAP = 1.7;
+
+// Team competition tiers use Valve's latest published GLOBAL top-30 list.
+// The tier is the primary ranking group; individual rating orders players
+// within that group. Unlisted teams and free agents are Tier 5.
+const PLAYER_TEAM_TIER_BANDS = [
+  { tier: 1, minRank: 1, maxRank: 5 },
+  { tier: 2, minRank: 6, maxRank: 10 },
+  { tier: 3, minRank: 11, maxRank: 20 },
+  { tier: 4, minRank: 21, maxRank: 30 },
+];
+
+
+function playerTeamTierFromRank(rank) {
+  const numericRank = Number(rank);
+  if (!Number.isInteger(numericRank) || numericRank < 1) return 5;
+  const band = PLAYER_TEAM_TIER_BANDS.find(({ minRank, maxRank }) =>
+    numericRank >= minRank && numericRank <= maxRank
+  );
+  return band?.tier ?? 5;
+}
+
+// Build a team-id -> competition-tier map from the same Valve global
+// standings used for the team's world-rank badge on Teams/Players pages.
+function buildPlayerTeamTierMap(teamList, valveGlobal) {
+  const map = {};
+  (teamList || []).forEach(team => {
+    if (!team?.id || map[team.id] !== undefined) return;
+    const rank = findValveRank(valveGlobal || [], team.name)?.rank ?? null;
+    map[team.id] = playerTeamTierFromRank(rank);
+  });
+  return map;
+}
 
 function playerRating(stat) {
   const maps = Math.max(0, Number(stat?.maps_played) || 0);
@@ -817,17 +849,27 @@ function playerRating(stat) {
   );
 }
 
-function rankPlayersByRating(players, statMap) {
+function rankPlayersByRating(players, statMap, teamTierMap = {}) {
+  const teamTier = player => {
+    if (!player?.current_team) return 5;
+    const mapped = teamTierMap?.[player.current_team.id];
+    return Number.isInteger(mapped) && mapped >= 1 && mapped <= 5 ? mapped : 5;
+  };
+
   return (players || []).slice().sort((a, b) => {
     const sa = statMap?.[a.id];
     const sb = statMap?.[b.id];
     const ra = playerRating(sa);
     const rb = playerRating(sb);
 
-    // Qualified players always come first. Unqualified players are kept in
-    // the directory, ordered by map sample then name, but never get a rank.
+    // Only qualified players receive official ranks. Team tier is the
+    // primary grouping: Tier 1 always precedes Tier 2, and so on. Within
+    // the same tier, current-period player performance decides the order.
     if (ra == null && rb != null) return 1;
     if (rb == null && ra != null) return -1;
+
+    const tierA = teamTier(a), tierB = teamTier(b);
+    if (tierA !== tierB) return tierA - tierB;
     if (ra != null && rb != null && Math.abs(rb - ra) > 0.0001) return rb - ra;
 
     const mapsA = Number(sa?.maps_played) || 0;
