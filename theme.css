@@ -1137,81 +1137,126 @@ footer { margin-top: 44px !important; }
 }
 
 
-/* Player leaderboard cards: side-by-side portrait and stats, not a shallow
-   landscape banner with a tiny square headshot. Portraits stay contained. */
+
+
+/* Player leaderboard cards: restore a three-column poster/card layout.
+   The player image gets a tall, clean stage and remains fully contained;
+   all identity and stats information sits in a separate, aligned body. */
+.player-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
 .player-card .player-portrait {
-  flex: 0 0 34%;
-  width: auto !important;
-  min-width: 128px;
-  max-width: 190px;
-  min-height: 232px;
-  height: auto !important;
+  position: relative;
+  width: 100%;
+  height: 218px !important;
+  flex: 0 0 218px;
   overflow: hidden;
-  border-right: 1px solid rgba(255,255,255,.07);
-  border-bottom: 0 !important;
+  border-bottom: 1px solid rgba(255,255,255,.07);
   background:
-    radial-gradient(ellipse at 50% 28%, rgba(81, 113, 137, .28), transparent 64%),
-    linear-gradient(145deg, #1c2b38, #0d151d) !important;
+    radial-gradient(ellipse at 50% 24%, rgba(108, 139, 162, .30), transparent 58%),
+    linear-gradient(155deg, #1d2b37 0%, #111923 68%, #0c131b 100%) !important;
 }
 .player-card .player-portrait-frame {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  min-height: 232px;
 }
 .player-card .player-portrait-frame > img {
+  width: 100%;
+  height: 100%;
+  padding: 5px 0 0;
   object-fit: contain !important;
-  object-position: center center !important;
-  filter: drop-shadow(0 7px 12px rgba(0,0,0,.26));
+  object-position: center bottom !important;
+  filter: drop-shadow(0 8px 14px rgba(0,0,0,.30));
 }
-.player-card-main {
+.player-card .player-photo-placeholder {
+  padding: 14px;
+}
+.player-card .player-card-body {
+  display: flex;
+  flex: 1 1 auto;
   min-width: 0;
-  flex: 1 1 0%;
 }
-.player-card-name {
-  font-size: clamp(1.05rem, 1.5vw, 1.28rem);
+.player-card .player-card-name {
+  font-size: 1.08rem;
+  font-weight: 850;
   line-height: 1.15;
+  letter-spacing: -.01em;
   overflow-wrap: anywhere;
 }
-.player-card-team {
+.player-card .player-card-team {
+  min-height: 2.2em;
   margin-top: 6px;
+  color: #a7b5c1;
+  font-size: .64rem;
   line-height: 1.35;
+  letter-spacing: .045em;
+  text-transform: uppercase;
   overflow-wrap: anywhere;
+}
+.player-card .player-role {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px 7px;
+  border: 1px solid rgba(149,169,186,.14);
+  border-radius: 5px;
+  color: #aebbc5;
+  background: rgba(7,13,19,.4);
+  font-size: .54rem;
+  font-weight: 850;
+  letter-spacing: .1em;
+  text-transform: uppercase;
 }
 .player-card .player-stat-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
   margin-top: auto;
 }
 .player-card .player-stat-cell {
   min-width: 0;
-  padding: 8px 5px;
+  padding: 8px 3px 7px;
+  border: 1px solid rgba(149,169,186,.13);
+  border-radius: 7px;
+  background: rgba(7,13,19,.48);
 }
 .player-card .player-stat-value {
-  font-size: clamp(.82rem, 1.2vw, .98rem);
-  overflow-wrap: anywhere;
+  color: #f4f6f8;
+  font-size: .94rem;
+  line-height: 1.1;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
 }
 .player-card .player-stat-label {
-  font-size: .54rem;
-  letter-spacing: .08em;
+  margin-top: 5px;
+  color: #91a1ad;
+  font-size: .49rem;
+  line-height: 1;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+  font-weight: 850;
 }
 .player-card .player-rank-hint {
   margin: 0;
-  text-align: left;
+  padding-top: 2px;
+  color: #a7b5c1;
+  font-size: .64rem;
+  line-height: 1.35;
 }
 .player-card .rank-ribbon {
+  z-index: 3;
   top: 10px;
   left: 10px;
-  max-width: calc(100% - 20px);
+}
+@media (min-width: 1024px) {
+  .player-card .player-portrait { height: 226px !important; flex-basis: 226px; }
 }
 @media (max-width: 639px) {
-  .player-card .player-portrait {
-    flex-basis: 33%;
-    min-width: 108px;
-    max-width: 132px;
-    min-height: 218px;
-  }
-  .player-card .player-portrait-frame { min-height: 218px; }
-  .player-card .player-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .player-card .player-stat-cell { padding: 7px 3px; }
-  .player-card .player-stat-label { font-size: .48rem; }
+  .player-card .player-portrait { height: 210px !important; flex-basis: 210px; }
+  .player-card .player-card-body { padding: 13px; }
+  .player-card .player-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 }
