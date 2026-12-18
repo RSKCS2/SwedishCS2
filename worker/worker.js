@@ -1772,7 +1772,8 @@ async function fetchGridPlayerRows(meta, token, env, getSeriesListForDate) {
       });
       if (!res.ok) {
         console.warn(`[GRID] Live stats query for series ${seriesId} failed: ${res.status}; trying the archived state file`);
-        json = await fetchGridArchivedSeriesState(seriesId, token);
+        json = await fetchGridArchivedSeriesState(seriesId, token) ||
+          { __archiveAttempted: true, data: { seriesState: { games: [] } } };
       } else {
         json = await res.json();
         if (json.errors?.length) {
@@ -1794,7 +1795,8 @@ async function fetchGridPlayerRows(meta, token, env, getSeriesListForDate) {
         seriesGames = json?.data?.seriesState?.games || [];
         game = findGridGameForMeta(seriesGames, meta);
       } else {
-        _gridStateCache.set(seriesId, { ...(json || {}), __archiveAttempted: true });
+        json = { ...(json || {}), __archiveAttempted: true, data: { ...(json?.data || {}), seriesState: { ...(json?.data?.seriesState || {}), games: seriesGames } } };
+        _gridStateCache.set(seriesId, json);
       }
     }
 
