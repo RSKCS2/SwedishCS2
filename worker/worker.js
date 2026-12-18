@@ -1819,7 +1819,7 @@ const STATS_MAX_ATTEMPTS = 5; // after this many failed cron ticks, stop retryin
 function hasUsablePlayerStatRow(row) {
   // A map with zero/missing kills, deaths, ADR and headshots is a placeholder,
   // not a real player stat line. Keep it out of storage and the leaderboard.
-  return ['kills', 'deaths', 'adr', 'headshots'].some(field => {
+  return ['kills', 'deaths'].some(field => {
     const value = Number(row?.[field]);
     return Number.isFinite(value) && value > 0;
   });
