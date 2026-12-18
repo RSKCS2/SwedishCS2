@@ -653,7 +653,7 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  const CACHE_VERSION = 'v8';
+  const CACHE_VERSION = 'v9';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
@@ -790,9 +790,10 @@ function buildPlayerStatProfiles(rows, cutoff, players = [], end = null) {
 
     const providerId = r.player_id == null ? null : currentIds.get(String(r.player_id));
     const nameId = r.player_name ? nameToId.get(normPlayerNameFE(r.player_name)) : null;
-    // Do not let a valid-but-foreign provider ID hide a matching Swedish
-    // player name. This was the reason some cards stayed blank despite rows.
-    const pid = providerId ?? nameId;
+    // GRID and PandaScore IDs can differ, and a foreign provider ID can
+    // numerically collide with a current Swedish roster ID. A unique current
+    // roster nickname/full-name match is therefore more trustworthy.
+    const pid = nameId ?? providerId;
     if (pid == null) return;
 
     if (!agg[pid]) agg[pid] = {
