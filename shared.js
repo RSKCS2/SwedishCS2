@@ -653,7 +653,7 @@ function mergePlayerStatRows(existing, incoming) {
 }
 
 async function ensurePlayerGameStats() {
-  const CACHE_VERSION = 'v7';
+  const CACHE_VERSION = 'v8';
   const STATS_KEY = 'swe_player_stats_' + CACHE_VERSION;
   const STATS_FETCH_KEY = 'swe_player_stats_fetched_' + CACHE_VERSION;
   const STATS_STALE_MS = 2 * 60 * 60 * 1000;
