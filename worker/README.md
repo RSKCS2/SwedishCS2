@@ -33,6 +33,12 @@ Configure these through Cloudflare Worker **Settings → Variables and Secrets**
 
 The browser receives only short-lived signed session tokens. Provider credentials remain server-side.
 
+## Player portrait indexing
+
+Player images use PandaScore `image_url` first and a weekly, scheduled GRID CS2 nationality-directory crawl as the fallback. The Worker stores the GRID portrait URL index in KV (`player_portraits`) with an independent pagination cursor (`player_portraits_state`). The visitor-facing `/csgo/players?all=1` route only joins cached image URLs; it never queries GRID or Liquipedia.
+
+The public `/health` response reports `playerPortraits.indexedNames`, `crawlComplete`, and `lastUpdatedAt` so portrait indexing can be monitored after deployment.
+
 ## Visitor API routes
 
 All routes except `POST /session` require a valid `X-Session-Token` and the allowed website Origin.
