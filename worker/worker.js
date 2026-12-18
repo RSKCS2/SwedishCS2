@@ -3143,6 +3143,8 @@ async function handleFetch(request, env) {
       ? []
       : await readJson(env, STATS_W + latestStatsWeek, []);
     const latestStatsRows = Array.isArray(latestStatsRowsRaw) ? latestStatsRowsRaw : [];
+    let statsMigrationVersion = null;
+    try { statsMigrationVersion = await env.MATCH_DATA.get(KV_STATS_MIGRATION); } catch (_) {}
     const lastCronAt = lastCron?.at || null;
     const lastCronMs = lastCronAt ? Date.parse(lastCronAt) : NaN;
     const ageSeconds = Number.isFinite(lastCronMs)
@@ -3167,6 +3169,7 @@ async function handleFetch(request, env) {
         weeks: statsWeeks.length,
         latestWeek: latestStatsWeek,
         latestWeekRows: latestStatsRows.length,
+        migrationVersion: statsMigrationVersion,
       },
       refreshStatus: liveStatus || null,
     }), origin, 'no-store');
