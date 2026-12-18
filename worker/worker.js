@@ -780,6 +780,24 @@ function normName(name) {
   return (name || '').toLowerCase().replace(/esports?|gaming|team\s|\.|\s/g, '').trim();
 }
 
+// Resolve a GRID side only when it uniquely matches one of the match's
+// stored teams. Never silently label an unknown GRID team as meta.t2.
+function matchGridTeamToMeta(gridName, meta) {
+  const target = normName(gridName);
+  if (!target) return null;
+  const candidates = [meta?.t1, meta?.t2].filter(team => team?.id != null && team?.name);
+  const exact = candidates.filter(team => normName(team.name) === target);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+
+  const partial = candidates.filter(team => {
+    const name = normName(team.name);
+    return name.length >= 4 && target.length >= 4 &&
+      (name.includes(target) || target.includes(name));
+  });
+  return partial.length === 1 ? partial[0] : null;
+}
+
 function findGridSeries(t1Name, t2Name, gridSeriesList) {
   const n1 = normName(t1Name), n2 = normName(t2Name);
   return gridSeriesList.find(s => {
@@ -1482,7 +1500,9 @@ function extractPandaPlayerRows(game, meta) {
   playerRows.forEach(gp => {
     const stats = gp.player_stats || gp;
     const player = gp.player || {};
-    const playerId = player.id ?? gp.player_id ?? gp.id ?? null;
+    // gp.id is the stat-row ID, not necessarily the player's ID.
+    // Using it can collide with a different current roster player's ID.
+    const playerId = player.id ?? gp.player_id ?? null;
     const playerName = player.nickname || player.name || player.slug ||
       gp.nickname || gp.player_name || gp.name || null;
     if (playerId == null && !playerName) return;
@@ -1643,7 +1663,10 @@ async function fetchGridPlayerRows(meta, token, env, getSeriesListForDate) {
     const roundsPlayed = (game.teams || []).reduce((sum, t) => sum + (t.score || 0), 0);
     const rows = [];
     for (const t of (game.teams || [])) {
-      const teamObj = normName(t.name) === normName(meta.t1?.name) ? meta.t1 : meta.t2;
+      const teamObj = matchGridTeamToMeta(t.name, meta);
+      if (!teamObj) {
+        console.warn(`[GRID] Could not uniquely map stats team "${t.name}" for ${meta.t1?.name} vs ${meta.t2?.name}; keeping player names for safe frontend matching`);
+      }
       for (const p of (t.players || [])) {
         const playerId = await resolveGridPlayerId(p.name, teamObj?.id, env);
         rows.push({
@@ -1736,7 +1759,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v2-valid-rows';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v3-player-id-team-map';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
