@@ -72,11 +72,12 @@
       <div class="page-hero-copy">
         <div class="page-hero-eyebrow">Swedish CS2 · Player index</div>
         <h1>Swedish player leaderboard.</h1>
-        <p>Team tier sets the ranking group; individual performance decides the order within each tier. Inside each tier, the rating is 60% K/D and 40% ADR, with small-sample protection.</p>
+        <p>Your team's regional VRS rank determines its Major-based tier. Each tier holds the same number of teams as that region's Major slots; individual performance decides the order within the tier.</p>
         <div class="page-hero-tags">
           <span>LAST 90 DAYS OF STATS</span>
-          <span>VALVE GLOBAL TEAM TIERS</span>
-          <span>TEAM TIER FIRST</span>
+          <span>FIREMAJOR BUENOS AIRES 2027</span>
+          <span>EU 20 · AM 8 · ASIA 4 SLOTS PER TIER</span>
+          <span>REGIONAL VRS RANK FIRST</span>
           <span>60% K/D · 40% ADR WITHIN TIER</span>
           <span>3-MAP MINIMUM</span>
         </div>
@@ -140,7 +141,7 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=8"></script>
+<script src="shared.js?v=9"></script>
 <script>
 const PERIODS = [
   ['3m',     'Last 90 Days'],
@@ -207,7 +208,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       ]);
       teamTierMap = buildPlayerTeamTierMap(
         allPlayers.filter(p => p.current_team).map(p => p.current_team),
-        valveGlobalCache
+        {
+          europe: valveEuropeCache,
+          americas: valveAmericasCache,
+          asia: valveAsiaCache,
+        }
       );
     } catch(e) {
       console.warn('[SWE] Could not load Valve standings for player ranking:', e);
@@ -312,8 +317,10 @@ function renderPlayerCard(p, position) {
   const teamFlagLine = p.current_team
     ? (teamSwe?.isMajority ? '🇸🇪' : (teamCountryInfo(p.current_team.id) ? teamCountryLine(p.current_team.id).split(' ')[0] : ''))
     : '';
-  // Region-aware team rank is context only; the TIER label is the primary
-  // competitive grouping used by the player leaderboard.
+  // The tier is based on the team's rank in its own regional VRS list,
+  // divided into blocks matching that region's Major invitation count.
+  const tierInfo = p.current_team ? teamTierMap[p.current_team.id] : null;
+  const playerTier = tierInfo?.tier ?? null;
   let rankBadgeTitle = '';
   let worldRank = null;
   let teamRegion = null;
@@ -324,11 +331,10 @@ function renderPlayerCard(p, position) {
     const regionCache = { europe: valveEuropeCache, americas: valveAmericasCache, asia: valveAsiaCache }[teamRegion];
     regionRank = findValveRank(regionCache, p.current_team.name)?.rank ?? null;
     rankBadgeTitle = regionRank
-      ? `${p.current_team.name} — ${VALVE_REGION_LABELS[teamRegion]} #${regionRank}${worldRank ? ` · World #${worldRank}` : ''}`
-      : (worldRank ? `${p.current_team.name} — World #${worldRank}` : `${p.current_team.name} — outside Valve's global top 30 (Tier 5)`);
+      ? `${p.current_team.name} — ${VALVE_REGION_LABELS[teamRegion]} #${regionRank} · Tier ${playerTier ?? 'unranked'} (${tierInfo?.majorSlots || 0} Major slots per tier)${worldRank ? ` · World #${worldRank}` : ''}`
+      : `${p.current_team.name} — regional VRS rank unavailable; team tier is unranked`;
   }
   const stats = playerStatMap[p.id] || {};
-  const playerTier = p.current_team ? (teamTierMap[p.current_team.id] || 5) : 5;
   const rating = playerRating(stats);
   const kd   = stats.kd_ratio != null ? stats.kd_ratio.toFixed(2) : '—';
   const adr  = stats.adr != null ? stats.adr : '—';
@@ -359,7 +365,7 @@ function renderPlayerCard(p, position) {
       ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-full h-full object-contain')}
       <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep-navy/90 to-transparent px-4 pt-8 pb-2">
         <h3 class="player-meta-badge font-body-md text-body-md text-on-surface font-bold m-0 truncate">${p.name || '?'}</h3>
-        <p class="player-meta-badge font-metadata text-metadata text-on-surface-variant truncate${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'} · TIER ${playerTier}${regionRank ? ` · ${VALVE_REGION_LABELS[teamRegion]} #${regionRank}` : (worldRank ? ` · WORLD #${worldRank}` : '')}</p>
+        <p class="player-meta-badge font-metadata text-metadata text-on-surface-variant truncate${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'} · ${playerTier ? `TIER ${playerTier}` : 'UNRANKED'}${regionRank ? ` · ${VALVE_REGION_LABELS[teamRegion]} #${regionRank}` : ''}${worldRank ? ` · WORLD #${worldRank}` : ''}</p>
       </div>
     </div>
     <div class="p-4 flex flex-col gap-3 flex-1">

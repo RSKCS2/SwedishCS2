@@ -789,34 +789,47 @@ const PLAYER_RATING_KD_WEIGHT = 0.6;
 const PLAYER_RATING_ADR_WEIGHT = 0.4;
 const PLAYER_RATING_KD_CAP = 1.7;
 
-// Team competition tiers use Valve's latest published GLOBAL top-30 list.
-// The tier is the primary ranking group; individual rating orders players
-// within that group. Unlisted teams and free agents are Tier 5.
-const PLAYER_TEAM_TIER_BANDS = [
-  { tier: 1, minRank: 1, maxRank: 5 },
-  { tier: 2, minRank: 6, maxRank: 10 },
-  { tier: 3, minRank: 11, maxRank: 20 },
-  { tier: 4, minRank: 21, maxRank: 30 },
-];
+// ── MAJOR-BASED PLAYER TIERS ────────────────────────────────────────────
+// Each tier contains as many regional VRS teams as that region currently
+// receives invites to the next Major. Update ONLY regionSlots when the next
+// Major's allocation is confirmed. Valve's regional standings/ranks continue
+// to refresh from the live/ files independently.
+//
+// FiReMAJOR Buenos Aires 2027: Europe 20, Americas 8, Asia 4 (32 total).
+// These are SweCS2 groupings based on Major invites, not official Valve tiers.
+const PLAYER_TIER_MAJOR_CONFIG = Object.freeze({
+  major: 'FiReMAJOR Buenos Aires 2027',
+  regionSlots: Object.freeze({
+    europe: 20,
+    americas: 8,
+    asia: 4,
+  }),
+});
 
-
-function playerTeamTierFromRank(rank) {
+// Returns 1 for the current Major's invite positions, 2 for the next equal
+// block of teams, etc. Example: EU rank 36 / 20 slots = Tier 2.
+function playerTeamTierFromRank(rank, region, majorConfig = PLAYER_TIER_MAJOR_CONFIG) {
   const numericRank = Number(rank);
-  if (!Number.isInteger(numericRank) || numericRank < 1) return 5;
-  const band = PLAYER_TEAM_TIER_BANDS.find(({ minRank, maxRank }) =>
-    numericRank >= minRank && numericRank <= maxRank
-  );
-  return band?.tier ?? 5;
+  const slots = Number(majorConfig?.regionSlots?.[region]);
+  if (!Number.isInteger(numericRank) || numericRank < 1) return null;
+  if (!Number.isInteger(slots) || slots < 1) return null;
+  return Math.floor((numericRank - 1) / slots) + 1;
 }
 
-// Build a team-id -> competition-tier map from the same Valve global
-// standings used for the team's world-rank badge on Teams/Players pages.
-function buildPlayerTeamTierMap(teamList, valveGlobal) {
+// Build team-id -> { tier, rank, region, majorSlots } using each team's
+// OWN regional VRS list. Global rank is deliberately not used for tiering:
+// Major invites are allocated by region, so the region-specific rank is the
+// rank that determines the team's competition group.
+function buildPlayerTeamTierMap(teamList, regionalStandings, majorConfig = PLAYER_TIER_MAJOR_CONFIG) {
   const map = {};
   (teamList || []).forEach(team => {
     if (!team?.id || map[team.id] !== undefined) return;
-    const rank = findValveRank(valveGlobal || [], team.name)?.rank ?? null;
-    map[team.id] = playerTeamTierFromRank(rank);
+    const region = teamValveRegion(team.id);
+    const list = Array.isArray(regionalStandings?.[region]) ? regionalStandings[region] : [];
+    const rank = findValveRank(list, team.name)?.rank ?? null;
+    const slots = Number(majorConfig?.regionSlots?.[region]) || null;
+    const tier = playerTeamTierFromRank(rank, region, majorConfig);
+    map[team.id] = { tier, rank, region, majorSlots: slots };
   });
   return map;
 }
@@ -851,9 +864,10 @@ function playerRating(stat) {
 
 function rankPlayersByRating(players, statMap, teamTierMap = {}) {
   const teamTier = player => {
-    if (!player?.current_team) return 5;
+    if (!player?.current_team) return Number.MAX_SAFE_INTEGER;
     const mapped = teamTierMap?.[player.current_team.id];
-    return Number.isInteger(mapped) && mapped >= 1 && mapped <= 5 ? mapped : 5;
+    const tier = typeof mapped === 'number' ? mapped : mapped?.tier;
+    return Number.isInteger(tier) && tier >= 1 ? tier : Number.MAX_SAFE_INTEGER;
   };
 
   return (players || []).slice().sort((a, b) => {
@@ -864,7 +878,8 @@ function rankPlayersByRating(players, statMap, teamTierMap = {}) {
 
     // Only qualified players receive official ranks. Team tier is the
     // primary grouping: Tier 1 always precedes Tier 2, and so on. Within
-    // the same tier, current-period player performance decides the order.
+    // each regional Major-sized tier, current-period player performance
+    // decides the order. Teams without a current regional VRS rank sort last.
     if (ra == null && rb != null) return 1;
     if (rb == null && ra != null) return -1;
 

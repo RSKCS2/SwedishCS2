@@ -89,7 +89,7 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=8"></script>
+<script src="shared.js?v=9"></script>
 <script>
 const LIVE_TTL     = 2 * 60 * 1000;
 const UPCOMING_TTL = 5   * 60 * 1000;
@@ -125,11 +125,21 @@ async function fetchMatches() {
   try {
     await ensureSwedishData();
 
+    const homePlayers = getSwedishPlayers();
+    const nonMajorityTeams = [...new Set(homePlayers
+      .filter(p => p.current_team && !sweInfo(p.current_team)?.isMajority)
+      .map(p => p.current_team.id))];
+    await ensureTeamCountries(nonMajorityTeams);
+
     const historyP = ensureMatchHistory().catch(e => { console.warn('[SWE] History unavailable for H2H:', e); return []; });
     const statsP = ensurePlayerGameStats().catch(e => { console.warn('[SWE] Player stats unavailable for sidebar:', e); return []; });
-    const valveP = fetchValveStandings('global').catch(e => { console.warn('[SWE] Valve standings unavailable for player tiers:', e); return []; });
+    const valveP = Promise.all([
+      fetchValveStandings('europe'),
+      fetchValveStandings('americas'),
+      fetchValveStandings('asia'),
+    ]).catch(e => { console.warn('[SWE] Regional VRS unavailable for player tiers:', e); return [[], [], []]; });
 
-    const [snapshot, history, statRows, globalStandings] = await Promise.all([
+    const [snapshot, history, statRows, regionalLists] = await Promise.all([
       pandaFetch('/csgo/live-snapshot', { bypassGuard: true }),
       historyP,
       statsP,
@@ -141,9 +151,14 @@ async function fetchMatches() {
 
     historyMatches = history || [];
     playerStatRows = statRows || [];
+    const regionalStandings = {
+      europe: regionalLists?.[0] || [],
+      americas: regionalLists?.[1] || [],
+      asia: regionalLists?.[2] || [],
+    };
     playerTeamTierMap = buildPlayerTeamTierMap(
-      getSwedishPlayers().filter(p => p.current_team).map(p => p.current_team),
-      globalStandings || []
+      homePlayers.filter(p => p.current_team).map(p => p.current_team),
+      regionalStandings
     );
     renderSidebar();
 
@@ -333,8 +348,8 @@ function renderUpcomingCard(match) {
   </article>`;
 }
 
-// "Top Players · 90 Days" uses the same team-tier-first ordering, individual
-// performance score and 3-map qualification rule as the Players leaderboard.
+// "Top Players · 90 Days" uses regional VRS ranks grouped by current Major
+// slot counts, then individual performance and the shared 3-map rule.
 function renderSidebar() {
   const { start, end } = computePeriodRange('3m');
   const statMap = playerStatRows.length
@@ -353,7 +368,7 @@ function renderSidebar() {
         ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-8 h-8 rounded-full object-cover bg-surface-container-highest')}
         <div class="flex-1 min-w-0">
           <div class="font-bold text-sm truncate">${p.name || '?'}</div>
-          <div class="font-metadata text-metadata text-on-surface-variant/70 truncate">${p.current_team?.name || 'Free agent'} · TIER ${p.current_team ? (playerTeamTierMap[p.current_team.id] || 5) : 5}</div>
+          <div class="font-metadata text-metadata text-on-surface-variant/70 truncate">${p.current_team?.name || 'Free agent'} · ${playerTeamTierMap[p.current_team?.id]?.tier ? `TIER ${playerTeamTierMap[p.current_team.id].tier}` : 'UNRANKED'}</div>
           <div class="font-label-caps text-label-caps text-swedish-gold/90 mt-0.5">${playerRating(s).toFixed(1)} RATING · ${s.kd_ratio?.toFixed(2) ?? '—'} K/D · ${s.adr ?? '—'} ADR</div>
         </div>
       </li>`;
