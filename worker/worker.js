@@ -1527,6 +1527,43 @@ function extractPandaPlayerRows(game, meta) {
   return rows;
 }
 
+// Merge partial PandaScore map rows with GRID rows by normalized nickname.
+// PandaScore remains preferred when both sources have a usable line; GRID fills
+// players/fields that PandaScore omitted instead of being skipped on partial data.
+function mergeProviderPlayerRows(primaryRows, supplementRows) {
+  const merged = new Map();
+  const unkeyed = [];
+  const add = row => {
+    const nameKey = row?.player_name ? normPlayerName(row.player_name) : '';
+    const key = nameKey
+      ? `name:${nameKey}`
+      : (row?.player_id != null ? `id:${row.player_id}` : null);
+    if (!key) {
+      unkeyed.push(row);
+      return;
+    }
+    const current = merged.get(key);
+    if (!current) {
+      merged.set(key, row);
+      return;
+    }
+
+    const currentUsable = hasUsablePlayerStatRow(current);
+    const incomingUsable = hasUsablePlayerStatRow(row);
+    const preferred = !currentUsable && incomingUsable ? row : current;
+    const fallback = preferred === current ? row : current;
+    const combined = { ...fallback, ...preferred };
+    for (const field of ['player_id', 'player_name', 'team_id', 'kills', 'deaths', 'assists', 'headshots', 'adr', 'map', 'date']) {
+      if (combined[field] == null && fallback[field] != null) combined[field] = fallback[field];
+    }
+    merged.set(key, combined);
+  };
+
+  (primaryRows || []).forEach(add);
+  (supplementRows || []).forEach(add);
+  return [...unkeyed, ...merged.values()];
+}
+
 async function fetchPandaGameStats(meta, token) {
   const res = await fetchUpstream(
     `${PANDA_BASE}/csgo/matches/${meta.matchId}/players/stats`,
@@ -1759,7 +1796,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v3-player-id-team-map';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v4-partial-provider-fallback';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
@@ -1906,8 +1943,15 @@ async function processStatsQueue(env) {
         console.error(`Panda stats fetch error for game ${meta.gameId}: ${e.message}`);
       }
     }
-    if (!rows.length && env.GRID_TOKEN) {
-      rows = await fetchGridPlayerRows(meta, env.GRID_TOKEN, env, getSeriesListForDate);
+
+    // A non-empty PandaScore response is not necessarily complete. CS2 map
+    // stats normally have ten player lines; call GRID as a supplement when
+    // fewer than ten usable rows were returned, then merge by nickname to
+    // avoid double-counting players represented by both providers.
+    const usablePrimaryRows = rows.filter(hasUsablePlayerStatRow);
+    if (env.GRID_TOKEN && (isGridNativeGame || usablePrimaryRows.length < 10)) {
+      const gridRows = await fetchGridPlayerRows(meta, env.GRID_TOKEN, env, getSeriesListForDate);
+      rows = isGridNativeGame ? gridRows : mergeProviderPlayerRows(rows, gridRows);
     }
 
     const usableRows = rows.filter(hasUsablePlayerStatRow);
