@@ -3223,6 +3223,35 @@ async function handleFetch(request, env) {
       ? []
       : await readJson(env, STATS_W + latestStatsWeek, []);
     const latestStatsRows = Array.isArray(latestStatsRowsRaw) ? latestStatsRowsRaw : [];
+
+    // Aggregate lightweight 90-day coverage counts so missing leaderboard
+    // data can be diagnosed without exposing individual player records.
+    const statsCutoffWeek = Math.floor((Date.now() - STATS_MAX_AGE_MS) / WEEK_MS);
+    const statsWeeksLast90Days = statsWeeks
+      .map(Number)
+      .filter(wk => Number.isInteger(wk) && wk >= statsCutoffWeek && wk * WEEK_MS <= Date.now());
+    const statsChunks = await mapWithConcurrency(
+      statsWeeksLast90Days,
+      6,
+      wk => env.MATCH_DATA.get(STATS_W + wk).catch(() => null)
+    );
+    const statsRowsLast90Days = [];
+    let statsWeeksWithRowsLast90Days = 0;
+    for (const raw of statsChunks) {
+      try {
+        const bucket = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(bucket)) continue;
+        if (bucket.length) statsWeeksWithRowsLast90Days++;
+        statsRowsLast90Days.push(...bucket);
+      } catch (_) {}
+    }
+    const statsPlayerKeys = new Set(
+      statsRowsLast90Days.map(row => {
+        const name = row?.player_name ? normPlayerName(row.player_name) : '';
+        return name ? `name:${name}` : (row?.player_id != null ? `id:${row.player_id}` : null);
+      }).filter(Boolean)
+    );
+
     let statsMigrationVersion = null;
     try { statsMigrationVersion = await env.MATCH_DATA.get(KV_STATS_MIGRATION); } catch (_) {}
     const lastCronAt = lastCron?.at || null;
@@ -3247,6 +3276,10 @@ async function handleFetch(request, env) {
       },
       playerStats: {
         weeks: statsWeeks.length,
+        weeksLast90Days: statsWeeksLast90Days.length,
+        weeksWithRowsLast90Days: statsWeeksWithRowsLast90Days,
+        rowsLast90Days: statsRowsLast90Days.length,
+        playersWithRowsLast90Days: statsPlayerKeys.size,
         latestWeek: latestStatsWeek,
         latestWeekRows: latestStatsRows.length,
         migrationVersion: statsMigrationVersion,
