@@ -1830,7 +1830,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v5-map-and-roster-match';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v6-map-roster-coverage';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
@@ -2127,7 +2127,7 @@ async function getTrackedSwedishPlayerIdentities(env) {
       if (key) names.add(key);
     }
   }
-  return { ids, names };
+  return { ids, names, players: Array.isArray(players) ? players : [] };
 }
 
 // PandaScore call that reports failure instead of throwing.
@@ -3331,6 +3331,19 @@ async function handleFetch(request, env) {
         return name ? `name:${name}` : (row?.player_id != null ? `id:${row.player_id}` : null);
       }).filter(Boolean)
     );
+    const trackedRoster = await getTrackedSwedishPlayerIdentities(env);
+    const missingStatsPlayers = trackedRoster.players
+      .filter(player => {
+        const aliases = [
+          player?.name, player?.nickname, player?.slug, player?.full_name,
+          ...(Array.isArray(player?.aliases) ? player.aliases : []),
+        ].map(normPlayerName).filter(Boolean);
+        const hasId = player?.id != null && statsRowsLast90Days.some(row => String(row?.player_id) === String(player.id));
+        const hasName = aliases.some(alias => statsPlayerKeys.has(`name:${alias}`));
+        return !hasId && !hasName;
+      })
+      .map(player => player?.name || player?.nickname || player?.slug || String(player?.id || '?'))
+      .slice(0, 40);
 
     let statsMigrationVersion = null;
     try { statsMigrationVersion = await env.MATCH_DATA.get(KV_STATS_MIGRATION); } catch (_) {}
@@ -3360,6 +3373,8 @@ async function handleFetch(request, env) {
         weeksWithRowsLast90Days: statsWeeksWithRowsLast90Days,
         rowsLast90Days: statsRowsLast90Days.length,
         playersWithRowsLast90Days: statsPlayerKeys.size,
+        trackedPlayers: trackedRoster.players.length,
+        missingStatsPlayers,
         latestWeek: latestStatsWeek,
         latestWeekRows: latestStatsRows.length,
         migrationVersion: statsMigrationVersion,
