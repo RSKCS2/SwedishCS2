@@ -23,6 +23,7 @@
 const ALLOWED_ORIGINS = ['https://rskcs2.github.io'];
 const GRID_CENTRAL    = 'https://api-op.grid.gg/central-data/graphql';
 const GRID_LIVE       = 'https://api-op.grid.gg/live-data-feed/series-state/graphql';
+const GRID_FILE_DOWNLOAD = 'https://api.grid.gg/file-download';
 const PANDA_BASE      = 'https://api.pandascore.co';
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const SESSION_TTL_MS  = 30 * 60 * 1000;
@@ -1671,6 +1672,67 @@ function makeGridSeriesCache(token) {
   };
 }
 
+function normalizeGridSeriesStatePayload(payload) {
+  const candidates = [
+    payload?.data?.seriesState,
+    payload?.seriesState,
+    payload,
+  ];
+  const state = candidates.find(value => value && Array.isArray(value.games));
+  return state ? { data: { seriesState: state } } : null;
+}
+
+// GRID's File Download API exposes the completed post-series state as an
+// uncompressed JSON file. Use it when the live GraphQL state has no matching
+// map (for example during a delayed 90-day backfill).
+async function fetchGridArchivedSeriesState(seriesId, token) {
+  try {
+    const listResponse = await fetchUpstream(
+      `${GRID_FILE_DOWNLOAD}/list/${encodeURIComponent(seriesId)}`,
+      { headers: { 'Accept': 'application/json', 'x-api-key': token } }
+    );
+    if (!listResponse.ok) {
+      console.warn(`[GRID] File list for series ${seriesId} failed: ${listResponse.status}`);
+      return null;
+    }
+
+    const listing = await listResponse.json();
+    const stateFile = (listing?.files || []).find(file =>
+      file?.id === 'state-grid' && file?.status === 'ready' && typeof file.fullURL === 'string'
+    );
+    if (!stateFile) {
+      console.warn(`[GRID] No ready state-grid archive for series ${seriesId}`);
+      return null;
+    }
+
+    const downloadUrl = new URL(stateFile.fullURL);
+    if (downloadUrl.protocol !== 'https:' || downloadUrl.hostname !== 'api.grid.gg') {
+      console.warn(`[GRID] Refusing unexpected archive URL for series ${seriesId}`);
+      return null;
+    }
+
+    const stateResponse = await fetchUpstream(downloadUrl.href, {
+      headers: { 'Accept': 'application/json', 'x-api-key': token }
+    });
+    if (!stateResponse.ok) {
+      console.warn(`[GRID] State archive for series ${seriesId} failed: ${stateResponse.status}`);
+      return null;
+    }
+
+    const payload = await stateResponse.json();
+    const normalized = normalizeGridSeriesStatePayload(payload);
+    if (!normalized) {
+      console.warn(`[GRID] State archive for series ${seriesId} did not contain a games array`);
+      return null;
+    }
+    console.log(`[GRID] Loaded archived post-series state for ${seriesId}`);
+    return normalized;
+  } catch (err) {
+    console.warn(`[GRID] Archived state fallback failed for series ${seriesId}: ${err.message}`);
+    return null;
+  }
+}
+
 async function fetchGridPlayerRows(meta, token, env, getSeriesListForDate) {
   try {
     // GRID-native games already carry their own series ID, embedded by
@@ -1708,21 +1770,34 @@ async function fetchGridPlayerRows(meta, token, env, getSeriesListForDate) {
         headers: { 'Content-Type': 'application/json', 'x-api-key': token },
         body: JSON.stringify({ query: QUERY_SERIES_STATE_PLAYERS, variables: { id: seriesId } }),
       });
-      if (!res.ok) { console.error(`GRID stats query failed: ${res.status}`); return []; }
-      json = await res.json();
+      if (!res.ok) {
+        console.warn(`[GRID] Live stats query for series ${seriesId} failed: ${res.status}; trying the archived state file`);
+        json = await fetchGridArchivedSeriesState(seriesId, token);
+      } else {
+        json = await res.json();
+        if (json.errors?.length) {
+          console.error(`GRID stats query errors for series ${seriesId} (game ${meta.gameId}): ${json.errors.map(e => e.message).join(', ')}`);
+        }
+      }
       _gridStateCache.set(seriesId, json);
     }
-    if (json.errors?.length) {
-      console.error(`GRID stats query errors for series ${seriesId} (game ${meta.gameId}): ${json.errors.map(e => e.message).join(', ')}`);
+    let seriesGames = json?.data?.seriesState?.games || [];
+    let game = findGridGameForMeta(seriesGames, meta);
+
+    // The live Series State API may not contain the completed map for older
+    // backfills. Fetch GRID's post-series state archive before giving up.
+    if (!game && !json?.__archiveAttempted) {
+      const archived = await fetchGridArchivedSeriesState(seriesId, token);
+      if (archived) {
+        json = archived;
+        _gridStateCache.set(seriesId, json);
+        seriesGames = json?.data?.seriesState?.games || [];
+        game = findGridGameForMeta(seriesGames, meta);
+      } else {
+        _gridStateCache.set(seriesId, { ...(json || {}), __archiveAttempted: true });
+      }
     }
-    const seriesGames = json?.data?.seriesState?.games || [];
-    // Match by map name when we have one; otherwise (or if that fails to
-    // find anything - e.g. the PandaScore side never populated `games.map`
-    // for this match) fall back to matching by position within the series.
-    // Matching purely on `g.map?.name === meta.mapName` used to be the only
-    // strategy, which meant a null/missing mapName could NEVER match a real
-    // GRID map name and every such game silently produced zero rows.
-    const game = findGridGameForMeta(seriesGames, meta);
+
     if (!game) {
       console.warn(`[GRID] Series ${seriesId} found for game ${meta.gameId}, but no series-state map match for "${meta.mapName}" / sequence ${meta.sequenceNumber}; available maps: ${seriesGames.map(g => `${g.sequenceNumber}:${g.map?.name || '?'}`).join(', ') || 'none'}`);
       return [];
@@ -1830,7 +1905,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v6-map-roster-coverage';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v7-grid-postgame-archive';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
