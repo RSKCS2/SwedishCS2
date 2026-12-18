@@ -23,7 +23,7 @@ The player leaderboard uses the last 90 days of available stats. Its score is in
 - A five-map neutral prior pulls very small samples toward average instead of multiplying the entire score by map count.
 - The scored K/D input is capped at 1.7 so zero-death/outlier rows cannot overwhelm the leaderboard; the displayed K/D remains the actual value.
 - At least three maps are required for an official player rank.
-- Team tier is the primary ranking group, using Valve's latest published GLOBAL standings: ranks 1–5 = Tier 1, 6–10 = Tier 2, 11–20 = Tier 3, 21–30 = Tier 4, and teams outside the top 30 (or free agents) = Tier 5.
+- Team tier is the primary ranking group. SweCS2 derives five bands from Valve's latest published GLOBAL standings (these are SweCS2 groupings, not official Valve tier labels): ranks 1–5 = Tier 1, 6–10 = Tier 2, 11–20 = Tier 3, 21–30 = Tier 4, and teams outside the top 30 (or free agents) = Tier 5.
 - A player in a higher team tier is always listed ahead of a player in a lower team tier once both meet the 3-map qualification rule. Individual rating decides the order within each tier.
 - The displayed regional/world rank is still shown separately as team context.
 
