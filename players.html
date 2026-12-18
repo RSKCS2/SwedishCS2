@@ -284,8 +284,8 @@ function renderPlayers() {
   if (teamFilterId) players = players.filter(p => String(p.current_team?.id) === String(teamFilterId));
   if (playerQuery) players = players.filter(p => (p.name || '').toLowerCase().includes(playerQuery));
 
-  // Player ranking uses individual performance only. Valve's team rank
-  // remains a separate context badge and never changes this score.
+  // Team tier determines the ranking group; individual performance
+  // determines the order within that group.
   players = rankPlayersByRating(players, playerStatMap, teamTierMap);
 
   if (!players.length) {
@@ -311,19 +311,20 @@ function renderPlayerCard(p, position) {
   const teamFlagLine = p.current_team
     ? (teamSwe?.isMajority ? '🇸🇪' : (teamCountryInfo(p.current_team.id) ? teamCountryLine(p.current_team.id).split(' ')[0] : ''))
     : '';
-  // Region-aware rank badge — a team's home region isn't always Europe
-  // (see teamValveRegion), and the tooltip spells out both region and
-  // world rank so nothing's lost by only showing one number.
-  let rankBadgeValue = null, rankBadgeTitle = '';
+  // Region-aware team rank is context only; the TIER label is the primary
+  // competitive grouping used by the player leaderboard.
+  let rankBadgeTitle = '';
+  let worldRank = null;
+  let teamRegion = null;
+  let regionRank = null;
   if (p.current_team) {
-    const worldRank = findValveRank(valveGlobalCache, p.current_team.name)?.rank ?? null;
-    const teamRegion = teamValveRegion(p.current_team.id);
+    worldRank = findValveRank(valveGlobalCache, p.current_team.name)?.rank ?? null;
+    teamRegion = teamValveRegion(p.current_team.id);
     const regionCache = { europe: valveEuropeCache, americas: valveAmericasCache, asia: valveAsiaCache }[teamRegion];
-    const regionRank = findValveRank(regionCache, p.current_team.name)?.rank ?? null;
-    rankBadgeValue = regionRank ?? worldRank;
+    regionRank = findValveRank(regionCache, p.current_team.name)?.rank ?? null;
     rankBadgeTitle = regionRank
       ? `${p.current_team.name} — ${VALVE_REGION_LABELS[teamRegion]} #${regionRank}${worldRank ? ` · World #${worldRank}` : ''}`
-      : (worldRank ? `${p.current_team.name} — World #${worldRank}` : '');
+      : (worldRank ? `${p.current_team.name} — World #${worldRank}` : `${p.current_team.name} — outside Valve's global top 30 (Tier 5)`);
   }
   const stats = playerStatMap[p.id] || {};
   const playerTier = p.current_team ? (teamTierMap[p.current_team.id] || 5) : 5;
