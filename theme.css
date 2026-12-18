@@ -1295,13 +1295,13 @@ footer { margin-top: 44px !important; }
 }
 .player-card.rank-gold::before { background: linear-gradient(90deg, #b27b12, #fff2a1 48%, #c28b17); }
 .player-card.rank-silver {
-  border-color: #dce7f1 !important;
+  border-color: #d5d5d8 !important;
   background:
-    radial-gradient(ellipse at 50% -8%, rgba(205,224,242,.3), transparent 57%),
-    linear-gradient(145deg, #465b70 0%, #283746 42%, #151b22 100%) !important;
-  box-shadow: 0 0 0 1px rgba(218,231,243,.17), 0 15px 34px rgba(111,145,176,.22), inset 0 1px 0 rgba(255,255,255,.25) !important;
+    radial-gradient(ellipse at 50% -8%, rgba(238,238,240,.24), transparent 57%),
+    linear-gradient(145deg, #626267 0%, #414146 42%, #1a1a1e 100%) !important;
+  box-shadow: 0 0 0 1px rgba(220,220,224,.16), 0 15px 34px rgba(145,145,150,.2), inset 0 1px 0 rgba(255,255,255,.25) !important;
 }
-.player-card.rank-silver::before { background: linear-gradient(90deg, #778b9e, #f8fcff 48%, #91a6b9); }
+.player-card.rank-silver::before { background: linear-gradient(90deg, #85858a, #fafafa 48%, #aaaab0); }
 .player-card.rank-bronze {
   border-color: #e6a16c !important;
   background:
@@ -1323,15 +1323,15 @@ footer { margin-top: 44px !important; }
   box-shadow: inset 0 1px 0 rgba(255,255,255,.78), 0 1px 6px rgba(255,214,78,.35);
 }
 .player-card.rank-silver .rank-ribbon {
-  color: #f1f7fc;
-  border-color: rgba(226,239,250,.82);
-  background: linear-gradient(135deg, rgba(83,103,122,.98), rgba(31,43,54,.98));
-  box-shadow: 0 0 18px rgba(196,218,237,.22), 0 5px 14px rgba(0,0,0,.35);
+  color: #f2f2f4;
+  border-color: rgba(232,232,235,.78);
+  background: linear-gradient(135deg, rgba(82,82,87,.98), rgba(31,31,35,.98));
+  box-shadow: 0 0 18px rgba(205,205,210,.17), 0 5px 14px rgba(0,0,0,.35);
 }
 .player-card.rank-silver .rank-ribbon strong {
-  color: #263440;
-  background: linear-gradient(145deg, #fff, #dce6ef 58%, #9daebd);
-  box-shadow: inset 0 1px 0 #fff, 0 1px 6px rgba(225,239,251,.3);
+  color: #303034;
+  background: linear-gradient(145deg, #fff, #dedee1 58%, #a9a9ae);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 6px rgba(230,230,233,.24);
 }
 .player-card.rank-bronze .rank-ribbon {
   color: #ffe0c5;
@@ -1346,11 +1346,11 @@ footer { margin-top: 44px !important; }
 }
 
 .player-card.rank-gold .player-card-name { color: #ffe69a; }
-.player-card.rank-silver .player-card-name { color: #e4eff8; }
+.player-card.rank-silver .player-card-name { color: #ededf0; }
 .player-card.rank-bronze .player-card-name { color: #f3c19b; }
 .player-card.rank-gold .player-stat-cell { border-color: rgba(246,211,105,.24); }
-.player-card.rank-silver .player-stat-cell { border-color: rgba(211,228,243,.23); }
+.player-card.rank-silver .player-stat-cell { border-color: rgba(220,220,224,.22); }
 .player-card.rank-bronze .player-stat-cell { border-color: rgba(235,166,116,.23); }
 .player-card.rank-gold:hover { box-shadow: 0 0 0 1px rgba(255,215,82,.28), 0 20px 42px rgba(180,132,17,.32) !important; }
-.player-card.rank-silver:hover { box-shadow: 0 0 0 1px rgba(218,231,243,.28), 0 20px 42px rgba(111,145,176,.3) !important; }
+.player-card.rank-silver:hover { box-shadow: 0 0 0 1px rgba(225,225,230,.28), 0 20px 42px rgba(145,145,150,.26) !important; }
 .player-card.rank-bronze:hover { box-shadow: 0 0 0 1px rgba(237,159,99,.28), 0 20px 42px rgba(166,88,39,.31) !important; }
