@@ -1013,10 +1013,10 @@ function extractPicksInOrder(match) {
 
 // ── UI HELPERS ────────────────────────────────────────────────────────────
 // Player portraits use PandaScore first and a scheduled GRID fallback.
-// If both sources lack a photo (or a CDN URL fails), show visible initials
-// instead of silently hiding the image and leaving an empty portrait.
+// If neither source has a photo (or both image URLs fail), show the player's
+// full in-game name rather than reducing it to initials.
 function playerPortrait(player, imageClass = 'w-full h-full object-contain') {
-  const name = String(player?.name || '?');
+  const name = String(player?.name || player?.full_name || '?').trim() || '?';
   const escapeAttr = value => String(value || '').replace(/[&<>"']/g, ch => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[ch]);
@@ -1031,17 +1031,22 @@ function playerPortrait(player, imageClass = 'w-full h-full object-contain') {
   const fallback = safeUrl(player?.fallback_image_url);
   const image = primary || fallback;
   const backup = primary && fallback && primary !== fallback ? fallback : '';
-  const nameParts = name.trim().split(/\s+/)
-    .map(part => part.replace(/[^a-z0-9]/gi, ''))
-    .filter(Boolean);
-  const initials = (nameParts.length > 1
-    ? nameParts[0][0] + nameParts[nameParts.length - 1][0]
-    : (nameParts[0] || '?').slice(0, 2)).toUpperCase();
   const wrapperClass = imageClass.replace(/\bobject-(contain|cover)\b/g, '').trim();
+  // Tiny circular list avatars already have the full player name beside them;
+  // keep their fallback clean instead of squeezing a word into a 32px circle.
+  const compactAvatar = /\bw-8\b/.test(imageClass) && /\bh-8\b/.test(imageClass);
+  const nameSizeClass = name.length > 28
+    ? 'player-photo-name--very-long'
+    : name.length > 19
+      ? 'player-photo-name--long'
+      : name.length > 12
+        ? 'player-photo-name--medium'
+        : 'player-photo-name--short';
   const img = image
     ? `<img class="${escapeAttr(imageClass)} absolute inset-0" src="${escapeAttr(image)}" alt="${escapeAttr(name)}" loading="lazy" decoding="async" data-fallback="${escapeAttr(backup)}" onerror="if(this.dataset.fallback && this.dataset.fallbackTried !== '1'){this.dataset.fallbackTried='1';this.src=this.dataset.fallback;}else{this.style.display='none';this.nextElementSibling.classList.remove('hidden');}" />`
     : '';
-  return `<div class="player-portrait-frame relative overflow-hidden ${escapeAttr(wrapperClass)}" aria-label="${escapeAttr(name)}">${img}<div class="player-photo-placeholder absolute inset-0 flex items-center justify-center ${image ? 'hidden' : ''}" aria-hidden="true"><span>${escapeAttr(initials)}</span></div></div>`;
+  const fallbackName = compactAvatar ? '' : `<span class="${nameSizeClass}">${escapeAttr(name)}</span>`;
+  return `<div class="player-portrait-frame relative overflow-hidden ${escapeAttr(wrapperClass)}" aria-label="${escapeAttr(name)}">${img}<div class="player-photo-placeholder absolute inset-0 flex items-center justify-center ${image ? 'hidden' : ''}" aria-hidden="true">${fallbackName}</div></div>`;
 }
 
 function swePill(info, align = 'left') {
