@@ -1481,12 +1481,16 @@ function extractPandaPlayerRows(game, meta) {
 
   playerRows.forEach(gp => {
     const stats = gp.player_stats || gp;
-    const playerId = gp.player?.id ?? gp.id;
-    if (!playerId) return;
+    const player = gp.player || {};
+    const playerId = player.id ?? gp.player_id ?? gp.id ?? null;
+    const playerName = player.nickname || player.name || player.slug ||
+      gp.nickname || gp.player_name || gp.name || null;
+    if (playerId == null && !playerName) return;
     rows.push({
       game_id:    meta.gameId,
       match_id:   meta.matchId,
       player_id:  playerId,
+      player_name: playerName,
       team_id:    gp.team_id ?? gp.team?.id ?? null,
       kills:      stats.kills ?? 0,
       deaths:     stats.deaths ?? 0,

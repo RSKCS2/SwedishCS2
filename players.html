@@ -118,7 +118,7 @@
       </select>
     </div>
 
-    <div id="content" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div id="content" class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
       <div class="flex flex-col items-center justify-center py-24 col-span-full">
         <div class="spinner"></div>
         <p class="font-metadata text-metadata text-on-surface-variant">Loading players…</p>
@@ -141,7 +141,7 @@
 
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div id="turnstile-container"></div>
-<script src="shared.js?v=12"></script>
+<script src="shared.js?v=13"></script>
 <script>
 const PERIODS = [
   ['3m',     'Last 90 Days'],
@@ -359,16 +359,16 @@ function renderPlayerCard(p, position) {
   const cardMedalCls = medal ? `rank-${medal} rank-shine` : '';
 
   return `
-  <div class="player-card bg-deep-navy rounded-xl border border-outline-variant/30 hover:border-outline-variant/60 transition-colors overflow-hidden flex flex-col relative ${cardMedalCls}">
-    ${rank ? `<div class="rank-ribbon ${medal ? 'rank-ribbon-' + medal : ''}"><strong>#${rank}</strong><span>${podiumLabel}</span></div>` : ''}
-    <div class="player-portrait h-48 ${medal ? '' : 'bg-surface-container-high'} relative overflow-hidden">
+  <div class="player-card bg-deep-navy rounded-xl border border-outline-variant/30 hover:border-outline-variant/60 transition-colors overflow-hidden flex flex-row relative min-w-0 ${cardMedalCls}">
+    <div class="player-portrait relative shrink-0 overflow-hidden">
       ${playerPortrait(p, 'w-full h-full object-contain')}
-      <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep-navy/90 to-transparent px-4 pt-8 pb-2">
-        <h3 class="player-meta-badge font-body-md text-body-md text-on-surface font-bold m-0 truncate">${p.name || '?'}</h3>
-        <p class="player-meta-badge font-metadata text-metadata text-on-surface-variant truncate${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'} · ${playerTier ? `TIER ${playerTier}` : 'UNRANKED'}${regionRank ? ` · ${VALVE_REGION_LABELS[teamRegion]} #${regionRank}` : ''}${worldRank ? ` · WORLD #${worldRank}` : ''}</p>
-      </div>
+      ${rank ? `<div class="rank-ribbon ${medal ? 'rank-ribbon-' + medal : ''}"><strong>#${rank}</strong><span>${podiumLabel}</span></div>` : ''}
     </div>
-    <div class="p-4 flex flex-col gap-3 flex-1">
+    <div class="player-card-main p-3 sm:p-4 flex flex-col gap-3 flex-1 min-w-0">
+      <div class="min-w-0">
+        <h3 class="player-card-name font-body-md text-body-md text-on-surface font-bold m-0 break-words">${p.name || '?'}</h3>
+        <p class="player-card-team font-metadata text-metadata text-on-surface-variant${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'} · ${playerTier ? `TIER ${playerTier}` : 'UNRANKED'}${regionRank ? ` · ${VALVE_REGION_LABELS[teamRegion]} #${regionRank}` : ''}${worldRank ? ` · WORLD #${worldRank}` : ''}</p>
+      </div>
       ${p.role ? `<span class="player-role">${p.role}</span>` : ''}
       <div class="player-stat-grid border-t border-outline-variant/10 pt-3">
         ${statCols.map(s => `

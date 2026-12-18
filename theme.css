@@ -1135,3 +1135,83 @@ footer { margin-top: 44px !important; }
 .player-portrait-frame img {
   object-position: center;
 }
+
+
+/* Player leaderboard cards: side-by-side portrait and stats, not a shallow
+   landscape banner with a tiny square headshot. Portraits stay contained. */
+.player-card .player-portrait {
+  flex: 0 0 34%;
+  width: auto !important;
+  min-width: 128px;
+  max-width: 190px;
+  min-height: 232px;
+  height: auto !important;
+  overflow: hidden;
+  border-right: 1px solid rgba(255,255,255,.07);
+  border-bottom: 0 !important;
+  background:
+    radial-gradient(ellipse at 50% 28%, rgba(81, 113, 137, .28), transparent 64%),
+    linear-gradient(145deg, #1c2b38, #0d151d) !important;
+}
+.player-card .player-portrait-frame {
+  width: 100%;
+  height: 100%;
+  min-height: 232px;
+}
+.player-card .player-portrait-frame > img {
+  object-fit: contain !important;
+  object-position: center center !important;
+  filter: drop-shadow(0 7px 12px rgba(0,0,0,.26));
+}
+.player-card-main {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+.player-card-name {
+  font-size: clamp(1.05rem, 1.5vw, 1.28rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.player-card-team {
+  margin-top: 6px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.player-card .player-stat-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: auto;
+}
+.player-card .player-stat-cell {
+  min-width: 0;
+  padding: 8px 5px;
+}
+.player-card .player-stat-value {
+  font-size: clamp(.82rem, 1.2vw, .98rem);
+  overflow-wrap: anywhere;
+}
+.player-card .player-stat-label {
+  font-size: .54rem;
+  letter-spacing: .08em;
+}
+.player-card .player-rank-hint {
+  margin: 0;
+  text-align: left;
+}
+.player-card .rank-ribbon {
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+}
+@media (max-width: 639px) {
+  .player-card .player-portrait {
+    flex-basis: 33%;
+    min-width: 108px;
+    max-width: 132px;
+    min-height: 218px;
+  }
+  .player-card .player-portrait-frame { min-height: 218px; }
+  .player-card .player-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .player-card .player-stat-cell { padding: 7px 3px; }
+  .player-card .player-stat-label { font-size: .48rem; }
+}
