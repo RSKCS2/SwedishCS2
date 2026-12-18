@@ -787,14 +787,14 @@ const PLAYER_RATING_BASELINE_KD = 1.0;
 const PLAYER_RATING_BASELINE_ADR = 80;
 const PLAYER_RATING_KD_WEIGHT = 0.6;
 const PLAYER_RATING_ADR_WEIGHT = 0.4;
-const PLAYER_RATING_KD_CAP = 2.5;
+const PLAYER_RATING_KD_CAP = 1.7;
 
 function playerRating(stat) {
   const maps = Math.max(0, Number(stat?.maps_played) || 0);
   if (!stat || maps < PLAYER_RATING_MIN_MAPS) return null;
 
   // Cap extreme ratios so a tiny/zero-death sample or bad source row cannot
-  // dominate the leaderboard. The five-map prior stabilizes both metrics.
+  // dominate the leaderboard. This cap affects rating only, not displayed K/D. The five-map prior stabilizes both metrics.
   const rawKd = Math.max(0, Number(stat.kd_ratio) || 0);
   const kd = Math.min(rawKd, PLAYER_RATING_KD_CAP);
   const adjustedKd = (
