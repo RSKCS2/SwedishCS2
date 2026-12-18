@@ -1656,44 +1656,34 @@ function mergeProviderPlayerRows(primaryRows, supplementRows) {
 
 async function fetchPandaGameStats(meta, token) {
   const headers = { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' };
-  let complete = meta.complete;
-  let detailedStats = meta.detailedStats;
 
-  // Newer history snapshots include these flags. Older persisted history
-  // predates them, so retrieve the game metadata once before fetching players.
-  if (complete !== true || detailedStats == null) {
-    // A cached false value is only a snapshot from when history was collected.
-    // Re-check the live game record on every retry until PandaScore finalizes it.
-    const metaResponse = await fetchUpstream(
-      `${PANDA_BASE}/csgo/games/${meta.gameId}`,
-      { headers }
-    );
-    if (!metaResponse.ok) {
-      console.warn(`PandaScore game metadata ${meta.gameId} failed: ${metaResponse.status}`);
-      return null;
-    }
-    const game = await metaResponse.json();
-    complete = game?.complete;
-    detailedStats = game?.detailed_stats;
-  }
-
-  // PandaScore says post-game stats are final only once complete=true.
-  if (complete !== true || detailedStats === false) {
-    console.warn(`PandaScore game ${meta.gameId} is not ready/covered for detailed stats (complete=${complete}, detailed_stats=${detailedStats}); using GRID fallback`);
-    return null;
-  }
-
-  // The actual player-performance payload is on /games/{game_id}/players.
-  // /games/{game_id} alone is metadata and does not provide this stat list.
-  const statsResponse = await fetchUpstream(
-    `${PANDA_BASE}/csgo/games/${meta.gameId}/players`,
+  // PandaScore's documented CsgoGame response already includes:
+  // complete, detailed_stats, and players: CsgoGamePlayer[]. Each player row
+  // contains player/team objects plus kills, deaths, assists, headshots, ADR.
+  // There is no separate /games/{id}/players REST endpoint.
+  const response = await fetchUpstream(
+    `${PANDA_BASE}/csgo/games/${meta.gameId}`,
     { headers }
   );
-  if (!statsResponse.ok) {
-    console.warn(`PandaScore game ${meta.gameId} player stats failed: ${statsResponse.status}`);
+  if (!response.ok) {
+    console.warn(`PandaScore game ${meta.gameId} fetch failed: ${response.status}`);
     return null;
   }
-  return statsResponse.json();
+
+  const game = await response.json();
+  if (game?.complete !== true) {
+    console.warn(`PandaScore game ${meta.gameId} is not complete yet; using GRID fallback`);
+    return null;
+  }
+  if (game?.detailed_stats === false) {
+    console.warn(`PandaScore game ${meta.gameId} has no detailed stats; using GRID fallback`);
+    return null;
+  }
+  if (!Array.isArray(game?.players)) {
+    console.warn(`PandaScore game ${meta.gameId} response has no players array; using GRID fallback`);
+    return null;
+  }
+  return game;
 }
 
 async function resolveGridPlayerId(name, teamId, env) {
@@ -1991,7 +1981,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v11-refresh-game-readiness';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v12-game-object-players';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
