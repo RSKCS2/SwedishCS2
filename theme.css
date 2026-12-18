@@ -1169,9 +1169,9 @@ footer { margin-top: 44px !important; }
   inset: 0;
   width: 100%;
   height: 100%;
-  padding: 5px 0 0;
-  object-fit: contain !important;
-  object-position: center bottom !important;
+  padding: 0 !important;
+  object-fit: cover !important;
+  object-position: center 8% !important;
   filter: drop-shadow(0 8px 14px rgba(0,0,0,.24));
 }
 .player-card .player-photo-placeholder {
@@ -1255,13 +1255,9 @@ footer { margin-top: 44px !important; }
 }
 @media (min-width: 1024px) {
   .player-card .player-portrait { height: 226px !important; flex-basis: 226px; }
-  .player-card .player-portrait-frame > img,
-  .player-card .player-photo-placeholder { width: 210px !important; height: 210px !important; }
 }
 @media (max-width: 639px) {
   .player-card .player-portrait { height: 210px !important; flex-basis: 210px; }
-  .player-card .player-portrait-frame > img,
-  .player-card .player-photo-placeholder { width: 192px !important; height: 192px !important; }
   .player-card .player-card-body { padding: 13px; }
   .player-card .player-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 }
