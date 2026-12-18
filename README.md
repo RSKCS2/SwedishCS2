@@ -21,6 +21,7 @@ The player leaderboard uses the last 90 days of available stats. Its score is in
 
 - 60% K/D and 40% ADR.
 - A five-map neutral prior pulls very small samples toward average instead of multiplying the entire score by map count.
+- The scored K/D input is capped at 1.7 so zero-death/outlier rows cannot overwhelm the leaderboard; the displayed K/D remains the actual value.
 - At least three maps are required for an official player rank.
 - Valve team ranks are displayed as context only; they do not affect a player's score.
 
