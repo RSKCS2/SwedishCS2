@@ -1981,7 +1981,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v12-game-object-players';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v13-retry-partial-player-maps';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
@@ -2053,7 +2053,20 @@ async function maybeRequeueStatsAfterFix(env) {
   return { ran: true, weeks: recentWeeks.length, reopenedStates };
 }
 
-const STATS_MAX_ATTEMPTS = 5; // after this many failed cron ticks, stop retrying and mark the game done
+const STATS_MAX_ATTEMPTS = 5; // after this many incomplete stats ticks, stop retrying and mark the game done
+const STATS_EXPECTED_MAP_PLAYERS = 10; // a standard CS2 map has two five-player lineups
+
+// A map is complete only when we have the full ten-player line-up and at
+// least one row that belongs to our Swedish roster/team. Partial rows are
+// still saved, but the game stays pending so missing player lines can arrive
+// on a later stats tick.
+function statsMapProgress(usablePlayerRows, trackedPlayerRows, previousAttempts) {
+  const previous = Number(previousAttempts);
+  const attempts = (Number.isFinite(previous) ? Math.max(0, previous) : 0) + 1;
+  const complete = usablePlayerRows >= STATS_EXPECTED_MAP_PLAYERS && trackedPlayerRows > 0;
+  const gaveUp = !complete && attempts >= STATS_MAX_ATTEMPTS;
+  return { attempts, complete, gaveUp, done: complete || gaveUp };
+}
 
 // Player stats. Games that still need stats are picked from the per-week
 // history buckets (newest weeks first), each game is tried on PandaScore and
@@ -2144,40 +2157,52 @@ async function processStatsQueue(env) {
     }
 
     const usableRows = rows.filter(hasUsablePlayerStatRow);
-    if (usableRows.length) {
-      delete st.fail[meta.gameId];
-      const teamIsSwe = tid =>
-        String(tid) === String(meta.t1?.id) ? isSwe(meta.t1)
-        : String(tid) === String(meta.t2?.id) ? isSwe(meta.t2)
-        : sweIds.has(String(tid));
-      // Match against the current Swedish player roster as well as team IDs.
-      // Provider team IDs are not always stable across GRID/PandaScore matches.
-      const keep = usableRows
-        .filter(r => isTrackedSwedishPlayer(r) || (r.team_id != null && teamIsSwe(r.team_id)))
-        .map(r => compactStatsRow({ ...r, game_id: r.game_id ?? meta.gameId, match_id: r.match_id ?? meta.matchId }));
-      if (keep.length) {
-        if (!rowsByWeek.has(meta.wk)) rowsByWeek.set(meta.wk, []);
-        rowsByWeek.get(meta.wk).push(...keep);
-        if (!gamesPendingPersist.has(meta.wk)) gamesPendingPersist.set(meta.wk, []);
-        gamesPendingPersist.get(meta.wk).push(meta.gameId);
-        newRowCount += keep.length;
-      } else {
-        st.done.push(meta.gameId);
-      }
+    const teamIsSwe = tid =>
+      String(tid) === String(meta.t1?.id) ? isSwe(meta.t1)
+      : String(tid) === String(meta.t2?.id) ? isSwe(meta.t2)
+      : sweIds.has(String(tid));
+    // Match against the current Swedish player roster as well as team IDs.
+    // Provider team IDs are not always stable across GRID/PandaScore matches.
+    const keep = usableRows
+      .filter(r => isTrackedSwedishPlayer(r) || (r.team_id != null && teamIsSwe(r.team_id)))
+      .map(r => compactStatsRow({ ...r, game_id: r.game_id ?? meta.gameId, match_id: r.match_id ?? meta.matchId }));
+    const progress = statsMapProgress(usableRows.length, keep.length, st.fail[meta.gameId] || 0);
+
+    if (keep.length) {
+      if (!rowsByWeek.has(meta.wk)) rowsByWeek.set(meta.wk, []);
+      rowsByWeek.get(meta.wk).push(...keep);
+      if (!gamesPendingPersist.has(meta.wk)) gamesPendingPersist.set(meta.wk, []);
+      // Do not advance progress until the partial/full rows have been saved.
+      // appendStatsRows deduplicates by game + player, so retries are safe.
+      gamesPendingPersist.get(meta.wk).push({
+        gameId: meta.gameId,
+        done: progress.done,
+        attempts: progress.attempts,
+        complete: progress.complete,
+        gaveUp: progress.gaveUp,
+        usableRows: usableRows.length,
+        keptRows: keep.length,
+      });
+      newRowCount += keep.length;
       continue;
     }
-    if (rows.length) {
-      console.warn(`[STATS] Ignoring ${rows.length} placeholder rows with no measurable player stats for game ${meta.gameId}; will retry`);
+
+    if (rows.length > usableRows.length) {
+      console.warn(`[STATS] Ignoring ${rows.length - usableRows.length} placeholder rows with no measurable stats for game ${meta.gameId}`);
+    }
+    if (usableRows.length) {
+      console.warn(`[STATS] Game ${meta.gameId} returned ${usableRows.length} usable rows but none matched the Swedish roster/team; retrying identity matching`);
     }
 
-    const attempts = (st.fail[meta.gameId] || 0) + 1;
-    if (attempts >= STATS_MAX_ATTEMPTS) {
+    if (progress.done) {
       st.done.push(meta.gameId);
       delete st.fail[meta.gameId];
-      gaveUpCount++;
-      console.warn(`Player stats: giving up on game ${meta.gameId} after ${attempts} attempts, no data from PandaScore or GRID`);
+      if (progress.gaveUp) {
+        gaveUpCount++;
+        console.warn(`Player stats: giving up on game ${meta.gameId} after ${progress.attempts} attempts; no Swedish player rows could be saved`);
+      }
     } else {
-      st.fail[meta.gameId] = attempts;
+      st.fail[meta.gameId] = progress.attempts;
     }
   }
 
@@ -2188,7 +2213,20 @@ async function processStatsQueue(env) {
   for (const [wk, rows] of rowsByWeek) {
     const saved = await appendStatsRows(env, wk, rows);
     if (saved) {
-      states.get(wk).done.push(...(gamesPendingPersist.get(wk) || []));
+      const st = states.get(wk);
+      for (const pending of (gamesPendingPersist.get(wk) || [])) {
+        if (pending.done) {
+          st.done.push(String(pending.gameId));
+          delete st.fail[pending.gameId];
+          if (pending.gaveUp) {
+            gaveUpCount++;
+            console.warn(`Player stats: saved ${pending.keptRows} partial Swedish rows for game ${pending.gameId}, then stopped after ${STATS_MAX_ATTEMPTS} incomplete attempts (only ${pending.usableRows}/${STATS_EXPECTED_MAP_PLAYERS} usable map rows)`);
+          }
+        } else {
+          st.fail[pending.gameId] = pending.attempts;
+          console.warn(`[STATS] Saved ${pending.keptRows} Swedish rows for game ${pending.gameId}, but only ${pending.usableRows}/${STATS_EXPECTED_MAP_PLAYERS} usable map rows were available; retry ${pending.attempts}/${STATS_MAX_ATTEMPTS}`);
+        }
+      }
     } else {
       persistenceFailed = true;
       console.error(`[STATS] Week ${wk} rows were not fully committed; games remain pending for retry`);
