@@ -320,7 +320,8 @@ function renderPlayerCard(p, position) {
       : (worldRank ? `${p.current_team.name} — World #${worldRank}` : '');
   }
   const stats = playerStatMap[p.id] || {};
-  const kd   = stats.kd_ratio != null ? stats.kd_ratio : '—';
+  const rating = playerRating(stats);
+  const kd   = stats.kd_ratio != null ? stats.kd_ratio.toFixed(2) : '—';
   const adr  = stats.adr != null ? stats.adr : '—';
   const maps = stats.maps_played != null ? stats.maps_played : '—';
   // hs_pct/multikills only ever populate from GRID-sourced rows (see
@@ -328,6 +329,7 @@ function renderPlayerCard(p, position) {
   // when present, in the same stat grid as K/D, ADR and Maps, instead of
   // a separate row underneath.
   const statCols = [
+    { label: 'RATING', value: rating == null ? '—' : rating.toFixed(1) },
     { label: 'K/D', value: kd },
     { label: 'ADR', value: adr },
     ...(stats.kills != null ? [{ label: 'Kills', value: stats.kills }] : []),
@@ -348,7 +350,7 @@ function renderPlayerCard(p, position) {
       ${teamLogo({ image_url: p.image_url, name: p.name }, 'w-full h-full object-contain')}
       <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-deep-navy/90 to-transparent px-4 pt-8 pb-2">
         <h3 class="player-meta-badge font-body-md text-body-md text-on-surface font-bold m-0 truncate">${p.name || '?'}</h3>
-        <p class="player-meta-badge font-metadata text-metadata text-on-surface-variant truncate${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'}${rankBadgeValue ? ` #${rankBadgeValue}` : ''}</p>
+        <p class="player-meta-badge font-metadata text-metadata text-on-surface-variant truncate${rankBadgeTitle ? ' cursor-help' : ''}"${rankBadgeTitle ? ` title="${rankBadgeTitle}"` : ''}>${teamFlagLine ? teamFlagLine + ' ' : ''}${p.current_team?.name || 'Free agent'}${rankBadgeValue ? ` · Team #${rankBadgeValue}` : ''}</p>
       </div>
     </div>
     <div class="p-4 flex flex-col gap-3 flex-1">
@@ -360,6 +362,7 @@ function renderPlayerCard(p, position) {
           <div class="player-stat-label">${s.label}</div>
         </div>`).join('')}
       </div>
+      ${rating == null ? `<p class="player-rank-hint">${stats.maps_played ? `${Math.max(0, PLAYER_RATING_MIN_MAPS - stats.maps_played)} more map(s) needed to qualify` : 'No stats in this period'}</p>` : ''}
     </div>
   </div>`;
 }
