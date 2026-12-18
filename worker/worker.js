@@ -1661,7 +1661,9 @@ async function fetchPandaGameStats(meta, token) {
 
   // Newer history snapshots include these flags. Older persisted history
   // predates them, so retrieve the game metadata once before fetching players.
-  if (complete == null || detailedStats == null) {
+  if (complete !== true || detailedStats == null) {
+    // A cached false value is only a snapshot from when history was collected.
+    // Re-check the live game record on every retry until PandaScore finalizes it.
     const metaResponse = await fetchUpstream(
       `${PANDA_BASE}/csgo/games/${meta.gameId}`,
       { headers }
@@ -1989,7 +1991,7 @@ async function updateSeasonTotals(seriesState, meta, env) {
 // single-blob queue and was never called by the current scheduled pipeline.
 // The live pipeline uses hist_w{week}, sstate_w{week}, stats_complete and
 // stats_w{week}; reopen those current per-week progress records exactly once.
-const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v10-game-players-endpoint';
+const STATS_MIGRATION_VERSION = 'sharded-player-stats-requeue-2026-12-18-v11-refresh-game-readiness';
 
 async function maybeRequeueStatsAfterFix(env) {
   const current = await env.MATCH_DATA.get(KV_STATS_MIGRATION);
