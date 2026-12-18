@@ -63,6 +63,10 @@ All routes except `POST /session` require a valid `X-Session-Token` and the allo
 | `/central` | POST | GRID-compatible cached series list |
 | `/live` | POST | GRID-compatible cached series state |
 
+### Player stats recovery
+
+For completed matches, the stats collector first queries GRID's Series State API. When the live state has no matching map, it falls back to GRID's File Download API `state-grid` post-series JSON, then matches maps by normalized map name and sequence number. The collector filters saved rows against the current Swedish player roster, including player ID and nickname/full-name aliases.
+
 ### Pagination rules
 
 - Player pages contain up to 100 players.
@@ -74,7 +78,7 @@ All routes except `POST /session` require a valid `X-Session-Token` and the allo
 
 The Worker rotates bounded jobs so expensive work does not run on every three-minute tick. Live data is refreshed frequently; history backfill, player stats, roster rotation and Fragbite news have their own schedule slots. KV data is written only when it changes where practical.
 
-The public `/health` route exposes the last scheduled-job heartbeat, job name/result, cached live-match counts and player-stat coverage (`playerStats.weeksLast90Days`, `weeksWithRowsLast90Days`, `rowsLast90Days`, `playersWithRowsLast90Days`, `latestWeekRows` and `migrationVersion`), so Cron and the stats feed can be checked without a browser session. The authenticated `/status` route additionally reports source status, player bootstrap state, history/stat week counts and cache ages. Neither route makes provider requests.
+The public `/health` route exposes the last scheduled-job heartbeat, job name/result, cached live-match counts and player-stat coverage (`playerStats.weeksLast90Days`, `weeksWithRowsLast90Days`, `rowsLast90Days`, `playersWithRowsLast90Days`, `trackedPlayers`, `missingStatsPlayers`, `latestWeekRows` and `migrationVersion`), so Cron and the stats feed can be checked without a browser session. The authenticated `/status` route additionally reports source status, player bootstrap state, history/stat week counts and cache ages. Neither route makes provider requests.
 
 Browser pages use bundled KV read routes for players, history, player stats and team rosters. The homepage polls one `/csgo/live-snapshot` route instead of making a separate Worker request for each match/GRID series. These routes only read cached KV data; provider refreshes remain scheduled.
 
