@@ -1031,8 +1031,12 @@ function playerPortrait(player, imageClass = 'w-full h-full object-contain') {
   const fallback = safeUrl(player?.fallback_image_url);
   const image = primary || fallback;
   const backup = primary && fallback && primary !== fallback ? fallback : '';
-  const initials = name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
-    .map(part => [...part][0] || '').join('').toUpperCase() || '?';
+  const nameParts = name.trim().split(/\s+/)
+    .map(part => part.replace(/[^a-z0-9]/gi, ''))
+    .filter(Boolean);
+  const initials = (nameParts.length > 1
+    ? nameParts[0][0] + nameParts[nameParts.length - 1][0]
+    : (nameParts[0] || '?').slice(0, 2)).toUpperCase();
   const wrapperClass = imageClass.replace(/\bobject-(contain|cover)\b/g, '').trim();
   const img = image
     ? `<img class="${escapeAttr(imageClass)} absolute inset-0" src="${escapeAttr(image)}" alt="${escapeAttr(name)}" loading="lazy" decoding="async" data-fallback="${escapeAttr(backup)}" onerror="if(this.dataset.fallback && this.dataset.fallbackTried !== '1'){this.dataset.fallbackTried='1';this.src=this.dataset.fallback;}else{this.style.display='none';this.nextElementSibling.classList.remove('hidden');}" />`
