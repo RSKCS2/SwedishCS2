@@ -67,6 +67,9 @@ const KV_ROSTER_REFRESH_CURSOR = 'team_roster_refresh_cursor'; // round-robin cu
 // from the KV namespace in the Cloudflare dashboard.
 const KV_TEAM_MAP        = 'swedish_team_map';   // { pandaTeamId: name }
 const KV_PLAYERS_STATE   = 'players_state';      // paging state of the player refresh
+const KV_PLAYER_PORTRAITS = 'player_portraits'; // GRID portrait URLs indexed by normalized player name
+const KV_PLAYER_PORTRAITS_STATE = 'player_portraits_state'; // independent GRID portrait crawl cursor
+const PLAYER_PORTRAIT_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 const PLAYERS_P          = 'players_p';          // players_p1, players_p2, ...
 const KV_LIVE_RUNNING    = 'live_running';
 const KV_LIVE_UPCOMING   = 'live_upcoming';
@@ -2089,12 +2092,16 @@ async function gridPlayersChunk(env, after) {
       { nationalityCode: 'SWE', titleId, after: cursor }, env.GRID_TOKEN, QUERY_PLAYERS_BY_NATIONALITY
     );
     const conn = result?.data?.players;
-    if (!conn) return players.length ? { players, hasNext: false, cursor } : null;
+    // Preserve the last successful cursor when a later page fails so the
+    // next scheduled job retries that page instead of marking the index done.
+    if (!conn) return players.length ? { players, hasNext: true, cursor, partial: true } : null;
     for (const edge of (conn.edges || [])) {
       const n = edge.node;
       players.push({
         id: `grid-p-${n.id}`,
         name: n.nickname || n.fullName || '?',
+        full_name: n.fullName || null,
+        aliases: [n.nickname, n.fullName].filter(Boolean),
         role: n.roles?.[0]?.name || null,
         image_url: n.imageUrl || null,
         nationality: 'SE',
@@ -2106,6 +2113,88 @@ async function gridPlayersChunk(env, after) {
     cursor = conn.pageInfo?.endCursor || null;
   }
   return { players, hasNext, cursor };
+}
+
+function safePortraitUrl(value) {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// GRID is already part of SweCS2's licensed data stack and exposes imageUrl
+// on its nationality-filtered CS2 players query. Crawl it gradually in Cron
+// and cache only URL metadata; visitor requests never contact GRID.
+async function refreshPlayerPortraitIndex(env) {
+  if (!env.GRID_TOKEN) return { refreshed: false, reason: 'GRID_TOKEN missing' };
+
+  const now = Date.now();
+  const state = await readJson(env, KV_PLAYER_PORTRAITS_STATE, {
+    after: null, complete: false, completedAt: 0,
+  });
+  if (state.complete && now - (Number(state.completedAt) || 0) < PLAYER_PORTRAIT_REFRESH_MS) {
+    return { refreshed: false, reason: 'index fresh' };
+  }
+
+  const after = state.complete ? null : (state.after || null);
+  const chunk = await gridPlayersChunk(env, after);
+  if (!chunk) throw new Error('GRID player portrait query returned no page; keeping portrait cursor for retry');
+
+  const index = await readJson(env, KV_PLAYER_PORTRAITS, { version: 1, byName: {} });
+  const byName = index?.byName && typeof index.byName === 'object' ? index.byName : {};
+  let added = 0;
+  for (const player of chunk.players || []) {
+    const imageUrl = safePortraitUrl(player.image_url);
+    if (!imageUrl) continue;
+    const aliases = [...new Set([player.name, player.full_name, ...(player.aliases || [])].filter(Boolean))];
+    for (const alias of aliases) {
+      const key = normPlayerName(alias);
+      if (!key || byName[key] === imageUrl) continue;
+      byName[key] = imageUrl;
+      added++;
+    }
+  }
+
+  if (await putIfChanged(env, KV_PLAYER_PORTRAITS, {
+    version: 1, byName, updatedAt: new Date().toISOString(),
+  }) === null) {
+    throw new Error('Could not persist GRID player portrait index');
+  }
+
+  const nextState = chunk.hasNext
+    ? { after: chunk.cursor, complete: false, completedAt: 0, updatedAt: new Date().toISOString() }
+    : { after: null, complete: true, completedAt: now, updatedAt: new Date().toISOString() };
+  if (await putIfChanged(env, KV_PLAYER_PORTRAITS_STATE, nextState) === null) {
+    throw new Error('Could not persist GRID player portrait cursor');
+  }
+
+  console.log(`[GRID] Player portrait index refreshed: ${added} names updated; complete=${!chunk.hasNext}`);
+  return { refreshed: true, added, complete: !chunk.hasNext };
+}
+
+async function attachPlayerPortraits(players, env) {
+  if (!Array.isArray(players) || !players.length) return players || [];
+  const index = await readJson(env, KV_PLAYER_PORTRAITS, { byName: {} });
+  const byName = index?.byName || {};
+  return players.map(player => {
+    const aliases = [player?.name, player?.full_name, ...(player?.aliases || [])].filter(Boolean);
+    let fallback = null;
+    for (const alias of aliases) {
+      const key = normPlayerName(alias);
+      const candidate = safePortraitUrl(byName[key]);
+      if (candidate) { fallback = candidate; break; }
+    }
+    const primary = safePortraitUrl(player?.image_url);
+    return {
+      ...player,
+      image_url: primary || fallback || null,
+      fallback_image_url: primary && fallback && primary !== fallback ? fallback : null,
+      portrait_source: primary ? 'PandaScore' : (fallback ? 'GRID' : null),
+    };
+  });
 }
 
 async function refreshPlayersPage(env) {
@@ -2142,6 +2231,17 @@ async function refreshPlayersPage(env) {
   if (await putIfChanged(env, PLAYERS_P + page, JSON.stringify(compact)) === null) {
     throw new Error(`Could not persist Swedish player page ${page}; page cursor was not advanced`);
   }
+
+  // Supplement PandaScore's nullable image_url values with GRID portraits.
+  // This is a scheduled-only background lookup; the visitor API stays KV-only.
+  if (src === 'pandascore' && env.GRID_TOKEN) {
+    try {
+      await refreshPlayerPortraitIndex(env);
+    } catch (err) {
+      console.warn(`[GRID] Player portrait enrichment deferred: ${err.message}`);
+    }
+  }
+
   for (const p of compact) {
     if (p.current_team?.id) building[String(p.current_team.id)] = p.current_team.name || '';
   }
@@ -3211,11 +3311,13 @@ async function handleFetch(request, env) {
         state?.complete ? Number(state.pages || 1) : Number(state?.page || 2) - 1));
       const rawPages = await mapWithConcurrency(Array.from({ length: pageCount }, (_, i) => PLAYERS_P + (i + 1)), 6,
         key => env.MATCH_DATA.get(key).catch(() => null));
-      const players = combineArrayJsonChunks(rawPages, 'player');
-      return jsonResponse(
-        `{"complete":${!!state?.complete},"pages":${pageCount},"players":${players}}`,
-        origin, 'public, max-age=60'
-      );
+      const rawPlayers = JSON.parse(combineArrayJsonChunks(rawPages, 'player'));
+      const players = await attachPlayerPortraits(rawPlayers, env);
+      return jsonResponse(JSON.stringify({
+        complete: !!state?.complete,
+        pages: pageCount,
+        players,
+      }), origin, 'public, max-age=60');
     }
 
     // /csgo/teams/{id} -> KV-only; roster refresh is cron-owned
@@ -3241,8 +3343,14 @@ async function handleFetch(request, env) {
       }
     }
 
-    // /csgo/players -> page N of the stored player list; cache misses never trigger a provider call
-    if (path.includes('/players')) return serveRaw(PLAYERS_P + pageParam, 'public, max-age=60');
+    // /csgo/players -> page N of the stored player list; portraits are joined
+    // from the scheduled GRID portrait index. No provider calls on visitors.
+    if (path.includes('/players')) {
+      const raw = await env.MATCH_DATA.get(PLAYERS_P + pageParam);
+      let pagePlayers = [];
+      try { pagePlayers = raw ? JSON.parse(raw) : []; } catch (_) {}
+      return jsonResponse(JSON.stringify(await attachPlayerPortraits(pagePlayers, env)), origin, 'public, max-age=60');
+    }
 
     // /csgo/matches/running and /csgo/matches/upcoming
     if (path.includes('/matches/running')) return serveRaw(KV_LIVE_RUNNING);
